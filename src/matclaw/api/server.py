@@ -65,72 +65,105 @@ def get_bridge() -> MatlabBridge:
 
 
 # ── NL router ─────────────────────────────────────────────────────────────────
-NL_MAP = {
+# Ordered by specificity — longer/more-specific phrases first
+NL_MAP = [
+    # report generator (must be before "report" → gitlab)
+    ("generate report",     "report_generator"),
+    ("create report",       "report_generator"),
+    ("write report",        "report_generator"),
     # signal analyzer
-    "analyze signal": "signal_analyzer",
-    "run fft": "signal_analyzer",
-    "fft": "signal_analyzer",
-    "frequency": "signal_analyzer",
-    "spectrum": "signal_analyzer",
+    ("analyze signal",      "signal_analyzer"),
+    ("run fft",             "signal_analyzer"),
+    ("fft",                 "signal_analyzer"),
+    ("frequency analysis",  "signal_analyzer"),
+    ("spectrum",            "signal_analyzer"),
     # pid optimizer
-    "pid": "pid_optimizer",
-    "tune": "pid_optimizer",
-    "optimize": "pid_optimizer",
-    "gains": "pid_optimizer",
-    # workspace
-    "audit": "workspace_auditor",
-    "workspace": "workspace_auditor",
-    "vars": "workspace_auditor",
-    "variables": "workspace_auditor",
+    ("pid optimizer",       "pid_optimizer"),
+    ("tune pid",            "pid_optimizer"),
+    ("pid",                 "pid_optimizer"),
+    ("tune gains",          "pid_optimizer"),
+    ("optimize gains",      "pid_optimizer"),
+    # workspace auditor
+    ("audit workspace",     "workspace_auditor"),
+    ("audit",               "workspace_auditor"),
+    ("workspace",           "workspace_auditor"),
+    ("list vars",           "workspace_auditor"),
+    ("list variables",      "workspace_auditor"),
     # code reviewer
-    "review": "code_reviewer",
-    "check": "code_reviewer",
-    "lint": "code_reviewer",
-    "score": "code_reviewer",
-    # gitlab reporter
-    "issue": "gitlab_reporter",
-    "bug": "gitlab_reporter",
-    "report": "gitlab_reporter",
+    ("review code",         "code_reviewer"),
+    ("review",              "code_reviewer"),
+    ("check code",          "code_reviewer"),
+    ("lint",                "code_reviewer"),
+    ("analyze file",        "code_reviewer"),
     # simulink
-    "simulink": "simulink_runner",
-    "simulate": "simulink_runner",
-}
+    ("run simulink",        "simulink_runner"),
+    ("simulink",            "simulink_runner"),
+    ("simulate",            "simulink_runner"),
+    # gitlab reporter (generic "report" goes last)
+    ("file issue",          "gitlab_reporter"),
+    ("create issue",        "gitlab_reporter"),
+    ("report bug",          "gitlab_reporter"),
+    ("gitlab issue",        "gitlab_reporter"),
+]
 
 
 def _resolve_skill(text: str) -> tuple[str, dict]:
     """Return (skill_name, kwargs) from natural language text."""
     lower = text.lower()
     skill = None
-    for kw, s in NL_MAP.items():
+
+    # Match longest/most-specific phrase first
+    for kw, s in NL_MAP:
         if kw in lower:
             skill = s
             break
 
     if skill is None:
-        # maybe user typed the skill name directly
+        # user typed the skill name directly (e.g. "signal_analyzer")
         for s in list_skills():
-            if s in lower:
+            if s in lower or s.replace("_", " ") in lower:
                 skill = s
                 break
 
     if skill is None:
         skill = "workspace_auditor"  # safe default
 
-    # extract common kwargs from text
+    # ── extract kwargs from text ──────────────────────────────────────────
     kwargs: dict[str, Any] = {}
     words = text.split()
+
     for i, w in enumerate(words):
-        # file path
-        if w.endswith(".m") or w.endswith(".slx"):
-            kwargs["file_path"] = w
-        # variable name for signal analyzer
-        if skill == "signal_analyzer" and i > 0 and not w.startswith("-"):
-            prev = words[i - 1].lower()
-            if prev in ("signal", "analyze", "fft", "spectrum", "of"):
-                kwargs["signal_name"] = w
-        # fs
-        if w.isdigit() and int(w) in (100, 250, 500, 1000, 2000, 4000, 8000, 44100):
-            kwargs["fs"] = int(w)
+        prev = words[i - 1].lower() if i > 0 else ""
+
+        # .m / .slx file — resolve to absolute path
+        if w.endswith(".slx") or w.endswith(".mdl"):
+            stem = Path(w).stem
+            kwargs["model_name"] = stem  # simulink_runner takes name without extension
+        elif w.endswith(".m"):
+            p = Path(w)
+            if not p.is_absolute():
+                p = ROOT / p
+            kwargs["file_path"] = str(p)
+
+        # signal name for signal_analyzer
+        if skill == "signal_analyzer" and prev in ("signal", "analyze", "fft", "spectrum", "of"):
+            kwargs.setdefault("signal_name", w)
+
+        # model name for simulink_runner (word after "model" or "run", not "simulink" itself)
+        if skill == "simulink_runner" and prev in ("model", "run") and w.lower() != "simulink":
+            kwargs.setdefault("model_name", w)
+
+        # sampling frequency
+        if w.isdigit() and int(w) in (100, 200, 250, 500, 1000, 2000, 4000, 8000, 44100):
+            kwargs.setdefault("fs", int(w))
+
+        # PID gains from "Kp=2.0 Ki=0.5 Kd=0.1"
+        for gain in ("Kp", "Ki", "Kd"):
+            if w.lower().startswith(gain.lower() + "="):
+                try:
+                    kwargs[gain] = float(w.split("=", 1)[1])
+                except ValueError:
+                    pass
 
     return skill, kwargs
 
@@ -197,19 +230,70 @@ def run_skill(req: RunRequest):
 
     try:
         mod = load_skill_logic(skill_name)
+
+        # report_generator needs output_dir kwarg, not plot_path
+        if skill_name == "report_generator":
+            kwargs.pop("plot_path", None)
+            kwargs["output_dir"] = str(ROOT / "data" / "reports")
+            Path(kwargs["output_dir"]).mkdir(parents=True, exist_ok=True)
+
         result = mod.run(bridge, **kwargs)
 
-        # build plot URL if a file was generated
+        # build plot URL if a PNG was saved
         plot_url = None
         plot_path = (result.data or {}).get("plot_path") or kwargs.get("plot_path")
-        if plot_path and Path(plot_path).exists():
-            plot_url = "/plots/" + Path(plot_path).name
+        if plot_path and Path(str(plot_path)).exists():
+            plot_url = "/plots/" + Path(str(plot_path)).name
+
+        # ── enrich message per skill ──────────────────────────────────────
+        data = result.data or {}
+        msg = result.message or ""
+
+        if skill_name == "workspace_auditor" and data.get("variables"):
+            top = sorted(data["variables"], key=lambda v: v.get("bytes", 0), reverse=True)[:5]
+            lines = [f"- **{v['name']}** — {v['bytes']/1024:.1f} KB ({v['class']})" for v in top]
+            msg += f"\n\n**Top variables:**\n" + "\n".join(lines)
+            msg += f"\n\n_Total: {data.get('total_bytes', 0)/1024/1024:.2f} MB across {len(data['variables'])} vars_"
+
+        elif skill_name == "pid_optimizer" and data.get("metrics"):
+            m = data["metrics"]
+            g = data.get("gains", {})
+            iters = data.get("iterations", "?")
+            msg += (
+                f"\n\n**Final gains:** Kp=`{g.get('Kp', '?'):.4f}` "
+                f"Ki=`{g.get('Ki', '?'):.4f}` Kd=`{g.get('Kd', '?'):.4f}`"
+                f"\n⏱ **Rise time:** {m.get('rise_time', '?'):.3f}s"
+                f"\n📈 **Overshoot:** {m.get('overshoot_pct', '?'):.2f}%"
+                f"\n🔁 **Iterations:** {iters}"
+            )
+
+        elif skill_name == "code_reviewer" and data.get("score") is not None:
+            issues = data.get("issues", [])
+            errs = [i for i in issues if i.get("severity") == "error"]
+            warns = [i for i in issues if i.get("severity") == "warning"]
+            if errs:
+                msg += "\n\n**Errors:**\n" + "\n".join(f"- L{i.get('line','?')}: {i.get('message','')}" for i in errs[:5])
+            if warns:
+                msg += "\n\n**Warnings:**\n" + "\n".join(f"- L{i.get('line','?')}: {i.get('message','')}" for i in warns[:5])
+            suggs = data.get("suggestions", [])
+            if suggs:
+                msg += "\n\n**Suggestions:**\n" + "\n".join(f"- {s}" for s in suggs[:3])
+
+        elif skill_name == "report_generator" and data.get("report_path"):
+            msg += f"\n\n📄 Report saved to `{data['report_path']}`"
+
+        elif skill_name == "simulink_runner":
+            status = data.get("status", "unknown")
+            stop_t = data.get("stop_time", "?")
+            msg += f"\n\n**Status:** {status}  **Stop time:** {stop_t}s"
+            if data.get("error_log"):
+                msg += f"\n⚠️ {data['error_log'][:200]}"
 
         return RunResponse(
             success=result.success,
             skill=skill_name,
-            message=result.message,
-            data=result.data or {},
+            message=msg,
+            data=data,
             plot_url=plot_url,
             error=result.error,
         )
@@ -229,3 +313,33 @@ def run_matlab(code: str):
     bridge = get_bridge()
     ok, out = bridge.run_matlab_code(code)
     return {"ok": ok, "output": out}
+
+
+@app.get("/api/status/full")
+def status_full():
+    """Extended status with MATLAB workspace summary."""
+    bridge = get_bridge()
+    healthy = bridge.is_healthy()
+    sessions: list[str] = []
+    workspace_vars = 0
+    try:
+        import matlab.engine
+        sessions = list(matlab.engine.find_matlab())
+    except Exception:
+        pass
+    if healthy:
+        ok, out = bridge.run_matlab_code("w = whos; disp(numel(w));")
+        if ok:
+            try:
+                workspace_vars = int(out.strip())
+            except Exception:
+                pass
+    return {
+        "matlab_connected": healthy,
+        "session": _settings.matlab.session_name,
+        "shared_sessions": sessions,
+        "workspace_vars": workspace_vars,
+        "skills": list_skills(),
+        "plots_count": len(list(PLOTS_DIR.glob("*.png"))),
+        "version": "2.0.0",
+    }

@@ -157,18 +157,9 @@ function ConversationalLab() {
       const plotUrl = data.plot_url ? `${API}${data.plot_url}` : undefined
       const icon = data.success ? '✅' : '❌'
       const skillLabel = data.skill?.replace(/_/g, ' ').replace(/\b\w/g, (c: string) => c.toUpperCase())
+      // Server already enriches message per skill — just display it
       let responseText = `${icon} **${skillLabel}** · RPI complete\n\n${data.message}`
-      if (data.data?.score !== undefined) {
-        responseText += `\n\n📊 **Score:** ${data.data.score}/100 — Grade **${data.data.grade}**`
-      }
-      if (data.data?.dominant_freq_hz !== undefined) {
-        responseText += `\n\n🎵 **Dominant:** ${data.data.dominant_freq_hz} Hz`
-        responseText += `\n📶 **SNR:** ${data.data.snr_db} dB`
-        if (data.data.harmonics_hz?.length) {
-          responseText += `\n🎸 **Harmonics:** ${data.data.harmonics_hz.join(', ')} Hz`
-        }
-      }
-      if (data.error) {
+      if (data.error && !data.success) {
         responseText += `\n\n⚠️ ${data.error}`
       }
 
