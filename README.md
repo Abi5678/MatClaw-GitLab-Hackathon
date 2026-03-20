@@ -1,10 +1,11 @@
 # MatClaw — Autonomous Agentic OS for MATLAB
 
-[![pipeline status](https://gitlab.com/Abi5678/matclaw/badges/main/pipeline.svg)](https://gitlab.com/Abi5678/matclaw/-/pipelines)
+[![pipeline status](https://gitlab.com/matclaw1/matclaw/badges/main/pipeline.svg)](https://gitlab.com/matclaw1/matclaw/-/pipelines)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/)
 [![NVIDIA Nemotron](https://img.shields.io/badge/LLM-NVIDIA%20Nemotron-76b900?logo=nvidia)](https://developer.nvidia.com/nemotron)
 [![GitLab AI Hackathon](https://img.shields.io/badge/GitLab%20AI%20Hackathon-2026-fc6d26?logo=gitlab)](https://gitlab.devpost.com)
 [![MCP Protocol](https://img.shields.io/badge/MCP-Model%20Context%20Protocol-blueviolet)](https://modelcontextprotocol.io)
+[![GitLab Duo](https://img.shields.io/badge/GitLab%20Duo-AI%20Powered-fc6d26?logo=gitlab)](GITLAB_DUO.md)
 
 **MatClaw is the first Autonomous Agentic OS for MATLAB engineers.** It runs a persistent **Research–Plan–Implement (RPI)** loop: research context from long-term memory → plan actions → execute against a live MATLAB kernel — with self-correction, GitLab-native integration, and autonomous bug filing.
 
@@ -108,7 +109,7 @@ Every push triggers: **lint → test → build → smoke**
 Set environment variables in GitLab CI/CD settings:
 ```ini
 GITLAB_TOKEN=glpat-...
-GITLAB_PROJECT_ID=Abi5678/matclaw
+GITLAB_PROJECT_ID=matclaw1/matclaw
 GITLAB_MR_IID=42
 NVIDIA_API_KEY=nvapi-...
 ```
@@ -124,7 +125,7 @@ NVIDIA_API_KEY=nvapi-...
 
 ### Install
 ```bash
-git clone https://gitlab.com/Abi5678/matclaw.git
+git clone https://gitlab.com/matclaw1/matclaw.git
 cd matclaw
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
@@ -134,7 +135,7 @@ pip install -e ".[dev]"
 ```ini
 NVIDIA_API_KEY=nvapi-...
 GITLAB_TOKEN=glpat-...
-GITLAB_PROJECT_ID=Abi5678/matclaw
+GITLAB_PROJECT_ID=matclaw1/matclaw
 MATCLAW_MATLAB__SESSION_NAME=MatClawShared
 ```
 

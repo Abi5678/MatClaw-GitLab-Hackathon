@@ -6,6 +6,7 @@
 #   test      → pytest (no MATLAB required, bridge is mocked)
 #   build     → python wheel
 #   smoke     → headless import / skill discovery smoke tests
+#   security  → GitLab Duo SAST vulnerability scanning
 #
 # Artifacts:
 #   - data/plots/   (plots produced by skills)
@@ -30,6 +31,11 @@ stages:
   - test
   - build
   - smoke
+  - security
+
+# GitLab Duo SAST — powered by GitLab Duo vulnerability scanning
+include:
+  - template: Security/SAST.gitlab-ci.yml
 
 # ---------------------------------------------------------------------------
 # Shared setup
