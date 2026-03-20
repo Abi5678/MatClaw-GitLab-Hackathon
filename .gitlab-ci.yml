@@ -42,6 +42,7 @@ include:
 # ---------------------------------------------------------------------------
 .setup: &setup
   before_script:
+    - apt-get update -qq && apt-get install -y -qq linux-libc-dev > /dev/null
     - python -m venv .venv
     - source .venv/bin/activate
     - pip install --upgrade pip
