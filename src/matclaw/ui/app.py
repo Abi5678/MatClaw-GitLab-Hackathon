@@ -376,7 +376,7 @@ matlab.engine.shareEngine('MatClawShared')
                     title="Shared MATLAB Availability",
                 )
                 fig.update_layout(showlegend=False, yaxis_title="Status", xaxis_title="")
-                st.plotly_chart(fig, width="stretch")
+                st.plotly_chart(fig, use_container_width=True)
 
         with tab2:
             memory_manager = MemoryManager(persist_directory=".matclaw_chromadb")
