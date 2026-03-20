@@ -124,7 +124,7 @@ def file_debug_fix_issue(
     fname = Path(source_file).name
     title = f"[MatClaw Auto-Fix] {error_type} in `{fname}`"
     body = "\n".join([
-        f"## Bug Auto-Fixed by MatClaw Debug Agent",
+        "## Bug Auto-Fixed by MatClaw Debug Agent",
         "",
         f"**File:** `{source_file}`",
         f"**Error type:** `{error_type}`",

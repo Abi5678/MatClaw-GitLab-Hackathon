@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Optional, Set
+from typing import Any, Optional, Set
 
 from pydantic import BaseModel
 
@@ -189,8 +189,8 @@ def guard_file_access(
     if not resolved.exists():
         # Provide helpful message with search info
         search_hint = (
-            f" Searched: current directory, ~/Documents/MATLAB, and MATLAB path. "
-            f"Try providing the full path."
+            " Searched: current directory, ~/Documents/MATLAB, and MATLAB path. "
+            "Try providing the full path."
         )
         return FileAccessDecision(
             allow=False,

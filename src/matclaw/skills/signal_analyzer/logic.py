@@ -10,7 +10,6 @@ RPI loop:
 from __future__ import annotations
 
 import logging
-import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -61,7 +60,7 @@ def research(matlab_bridge: MatlabBridge, **kwargs) -> dict[str, Any]:
         "catch; disp(''); disp(''); end"
     )
     if ok and out.strip():
-        lines = [l.strip() for l in out.strip().splitlines() if l.strip()]
+        lines = [ln.strip() for ln in out.strip().splitlines() if ln.strip()]
         if lines:
             names = [n for n in lines[0].split("|") if n]
             try:

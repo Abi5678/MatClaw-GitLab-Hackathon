@@ -17,7 +17,6 @@ from typing import Any
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -25,9 +24,9 @@ from pydantic import BaseModel
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 
-from src.matclaw.config.base_config import MatClawSettings
-from src.matclaw.matlab.matlab_bridge import MatlabBridge
-from src.matclaw.skills import list_skills, load_skill_logic
+from src.matclaw.config.base_config import MatClawSettings  # noqa: E402
+from src.matclaw.matlab.matlab_bridge import MatlabBridge  # noqa: E402
+from src.matclaw.skills import list_skills, load_skill_logic  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -252,7 +251,7 @@ def run_skill(req: RunRequest):
         if skill_name == "workspace_auditor" and data.get("variables"):
             top = sorted(data["variables"], key=lambda v: v.get("bytes", 0), reverse=True)[:5]
             lines = [f"- **{v['name']}** — {v['bytes']/1024:.1f} KB ({v['class']})" for v in top]
-            msg += f"\n\n**Top variables:**\n" + "\n".join(lines)
+            msg += "\n\n**Top variables:**\n" + "\n".join(lines)
             msg += f"\n\n_Total: {data.get('total_bytes', 0)/1024/1024:.2f} MB across {len(data['variables'])} vars_"
 
         elif skill_name == "pid_optimizer" and data.get("metrics"):

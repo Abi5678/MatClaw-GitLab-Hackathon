@@ -19,9 +19,7 @@ import asyncio
 import base64
 import json
 import logging
-import os
-from dataclasses import dataclass
-from typing import Any, AsyncIterator, Callable, Optional
+from typing import Any, AsyncIterator, Callable
 
 from pydantic import BaseModel, Field
 

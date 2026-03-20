@@ -10,7 +10,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from src.matclaw.matlab.matlab_bridge import MatlabBridge, MatlabCallRequest, MatlabCallResult
+from src.matclaw.matlab.matlab_bridge import MatlabBridge, MatlabCallRequest
 from src.matclaw.skills.base import SkillResult
 
 logger = logging.getLogger(__name__)

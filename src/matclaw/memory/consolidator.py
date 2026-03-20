@@ -20,7 +20,6 @@ from datetime import datetime, timezone
 from typing import Any, TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from src.matclaw.config.base_config import LLMSettings
     from src.matclaw.core.experiment import ExperimentRecord, ExperimentTracker
     from src.matclaw.memory.knowledge_base import KnowledgeBase
 

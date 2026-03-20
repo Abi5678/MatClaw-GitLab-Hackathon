@@ -281,7 +281,7 @@ class DebugAgent:
 
         # --- try running as-is (if action includes run) ---------------------
         run_error: str | None = None
-        run_output: str | None = None
+        _run_output: str | None = None
         if action in ("run", "fix_and_run"):
             try:
                 # Ensure MATLAB sees the file's parent directory

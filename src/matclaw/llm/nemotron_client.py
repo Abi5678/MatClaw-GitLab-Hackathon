@@ -8,7 +8,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-import random
 from dataclasses import dataclass
 from typing import Any
 
@@ -27,7 +26,7 @@ try:
 except ImportError:
     OpenAI = None  # type: ignore[misc, assignment]
 
-from src.matclaw.llm.tools import get_tools_for_nemotron, tool_name_to_skill
+from src.matclaw.llm.tools import get_tools_for_nemotron, tool_name_to_skill  # noqa: E402
 
 NVIDIA_NIM_BASE = "https://integrate.api.nvidia.com/v1"
 DEFAULT_MODEL = "nvidia/nvidia-nemotron-nano-9b-v2"

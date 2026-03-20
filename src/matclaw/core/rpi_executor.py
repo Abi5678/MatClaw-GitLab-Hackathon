@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from src.matclaw.config.base_config import MatClawSettings
     from src.matclaw.core.experiment import ExperimentTracker
 
-from src.matclaw.matlab.matlab_bridge import MatlabBridge, MatlabCallRequest
+from src.matclaw.matlab.matlab_bridge import MatlabBridge
 from src.matclaw.memory.memory_manager import MemoryManager
 from src.matclaw.skills import load_skill_logic
 from src.matclaw.skills.vision_analyst import VisionAnalyst

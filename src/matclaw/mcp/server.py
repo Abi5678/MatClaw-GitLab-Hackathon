@@ -11,7 +11,6 @@ All tool outputs are logged to LAB_JOURNAL.md via the shared lab journal.
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -345,7 +344,7 @@ def run_simulink_runner(
 
         success = getattr(result, "success", False)
         msg = getattr(result, "message", str(result))
-        data = getattr(result, "data", None) or {}
+        _ = getattr(result, "data", None) or {}
 
         summary = f"run_simulink_runner: {'OK' if success else 'FAIL'} — {msg[:150]}"
         _log_to_journal(app_ctx, summary)
@@ -408,7 +407,7 @@ def list_available_skills(ctx: Context[ServerSession, MatClawContext]) -> str:
     lines = []
     for name in skills:
         instr = get_skill_instructions(name) or ""
-        first_line = next((l.strip() for l in instr.split("\n") if l.strip() and not l.startswith("#")), "")[:80]
+        first_line = next((ln.strip() for ln in instr.split("\n") if ln.strip() and not ln.startswith("#")), "")[:80]
         lines.append(f"- **{name}**: {first_line}")
     return "\n".join(lines) if lines else "No skills installed."
 
@@ -728,7 +727,7 @@ def file_gitlab_issue(
 
     app_ctx = _get_app_ctx(ctx)
     gl = GitLabSettings.from_env()
-    label_list = [l.strip() for l in labels.split(",") if l.strip()]
+    label_list = [ln.strip() for ln in labels.split(",") if ln.strip()]
 
     try:
         result = file_issue(title, body, label_list, gl)

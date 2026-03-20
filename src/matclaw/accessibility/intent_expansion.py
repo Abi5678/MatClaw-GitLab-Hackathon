@@ -12,7 +12,6 @@ from __future__ import annotations
 import logging
 import re
 from dataclasses import dataclass
-from typing import Any
 
 from src.matclaw.memory.memory_manager import MemoryManager
 from src.matclaw.matlab.matlab_bridge import MatlabBridge
@@ -137,7 +136,7 @@ def expand_prompt_to_goal(
         f"Long-horizon goal inferred: {long_horizon}\n"
         f"{workspace_summary}\n"
         f"Recent memory hints: " + ("; ".join(memory_snips) if memory_snips else "(none)") + "\n\n"
-        f"Please execute the inferred goal using MatClaw's RPI loop."
+        "Please execute the inferred goal using MatClaw's RPI loop."
     )
 
     confidence = 0.6 if inferred else 0.45

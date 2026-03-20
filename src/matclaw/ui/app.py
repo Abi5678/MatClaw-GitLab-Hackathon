@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import sys
+from typing import Any
 from datetime import datetime
 from pathlib import Path
 
 # --- sqlite3 patch for ChromaDB on macOS with system sqlite3 < 3.35.0 ---
 try:
-    import pysqlite3  # type: ignore
+    import pysqlite3  # type: ignore  # noqa: F401
     sys.modules["sqlite3"] = sys.modules.pop("pysqlite3")
 except ImportError:
     pass
@@ -23,16 +24,16 @@ try:
 except ImportError:
     pass
 
-from dataclasses import dataclass
+from dataclasses import dataclass  # noqa: E402
 
-import pandas as pd
-import plotly.express as px
-import streamlit as st
+import pandas as pd  # noqa: E402
+import plotly.express as px  # noqa: E402
+import streamlit as st  # noqa: E402
 
-from src.matclaw.config import MatClawSettings
-from src.matclaw.llm.nemotron_client import NemotronClient
-from src.matclaw.memory.memory_manager import MemoryManager
-from src.matclaw.ui.components import (
+from src.matclaw.config import MatClawSettings  # noqa: E402
+from src.matclaw.llm.nemotron_client import NemotronClient  # noqa: E402
+from src.matclaw.memory.memory_manager import MemoryManager  # noqa: E402
+from src.matclaw.ui.components import (  # noqa: E402
     render_agent_activity_sidebar,
     render_connection_status,
     render_skills_sidebar,
