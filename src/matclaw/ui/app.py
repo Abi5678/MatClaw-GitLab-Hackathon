@@ -4,6 +4,13 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+# --- sqlite3 patch for ChromaDB on macOS with system sqlite3 < 3.35.0 ---
+try:
+    import pysqlite3  # type: ignore
+    sys.modules["sqlite3"] = sys.modules.pop("pysqlite3")
+except ImportError:
+    pass
+
 # Ensure project root is on path (for streamlit run src/matclaw/ui/app.py)
 _root = Path(__file__).resolve().parents[3]
 if str(_root) not in sys.path:
@@ -156,7 +163,7 @@ def _render_research_history_tab(memory_manager: MemoryManager) -> None:
         mask |= df["File"].astype(str).str.contains(search, case=False, na=False)
         df = df[mask].reset_index(drop=True)
 
-    st.dataframe(df[display_cols], width="stretch", hide_index=True)
+    st.dataframe(df[display_cols], use_container_width=True, hide_index=True)
 
     if df.empty:
         return
@@ -340,7 +347,7 @@ def main() -> None:
                         {"check": "Visible shared sessions", "status": str(len(session_state.shared_sessions))},
                     ]
                 )
-                st.dataframe(status_df, width="stretch", hide_index=True)
+                st.dataframe(status_df, use_container_width=True, hide_index=True)
 
                 with st.expander("How to expose a shared MATLAB engine", expanded=not session_state.connected):
                     st.code("""
@@ -801,6 +808,95 @@ def _format_skill_result_conversational(skill_name: str, result: Any, data: dict
             lines.append("📤 Sent via Telegram.")
         else:
             lines.append(f"📁 Saved to: `{path}`")
+
+    elif skill_name == "signal_analyzer":
+        dom = data.get("dominant_freq_hz")
+        snr = data.get("snr_db")
+        harmonics = data.get("harmonics_hz") or []
+        n = data.get("sample_count", 0)
+        fs = data.get("fs", 0)
+        plot_path = data.get("plot_path", "")
+        interp = data.get("interpretation", "")
+        sig = data.get("signal_name", "signal")
+
+        lines.append(f"📡 **Signal analysis complete** for `{sig}`.")
+        if dom is not None:
+            dom_f = float(dom)
+            if 49 <= dom_f <= 51:
+                note = "⚠️ likely 50 Hz power-line interference"
+            elif 59 <= dom_f <= 61:
+                note = "⚠️ likely 60 Hz power-line interference"
+            else:
+                note = "dominant frequency"
+            lines.append(f"🎵 **Dominant frequency:** `{dom_f:.2f} Hz` — {note}.")
+        if snr is not None:
+            snr_f = float(snr)
+            quality = "clean signal 🟢" if snr_f > 30 else "moderate noise 🟡" if snr_f > 15 else "noisy signal 🔴"
+            lines.append(f"📶 **SNR:** `{snr_f:.1f} dB` — {quality}.")
+        if harmonics:
+            harm_str = ", ".join(f"{h:.1f} Hz" for h in harmonics[:4])
+            lines.append(f"🔁 **Harmonics detected:** {harm_str}.")
+        if n and fs:
+            duration = n / fs
+            lines.append(f"📏 **Signal:** {n} samples at {fs:.0f} Hz ({duration:.2f} s).")
+        if plot_path and Path(plot_path).exists():
+            lines.append(f"📊 **Power spectrum plot saved:** `{Path(plot_path).name}`")
+
+    elif skill_name == "code_reviewer":
+        score = data.get("score", 0)
+        grade = data.get("grade", "?")
+        issues = data.get("issues") or []
+        suggestions = data.get("suggestions") or []
+        n_errors = sum(1 for iss in issues if iss.get("severity") == "error")
+        n_warnings = sum(1 for iss in issues if iss.get("severity") == "warning")
+        n_info = sum(1 for iss in issues if iss.get("severity") == "info")
+        fp = data.get("file_path", "")
+        fname = Path(fp).name if fp else "file"
+
+        score_emoji = "🟢" if score >= 80 else "🟡" if score >= 60 else "🔴"
+        lines.append(f"🔍 **Code review complete** for `{fname}`.")
+        lines.append(f"{score_emoji} **Quality score: {score}/100** (Grade **{grade}**)")
+
+        if n_errors or n_warnings or n_info:
+            parts = []
+            if n_errors:
+                parts.append(f"🔴 {n_errors} error{'s' if n_errors != 1 else ''}")
+            if n_warnings:
+                parts.append(f"🟡 {n_warnings} warning{'s' if n_warnings != 1 else ''}")
+            if n_info:
+                parts.append(f"🔵 {n_info} info")
+            lines.append("Found: " + ", ".join(parts))
+
+        for iss in issues[:5]:
+            sev_emoji = "🔴" if iss.get("severity") == "error" else "🟡" if iss.get("severity") == "warning" else "🔵"
+            ln = iss.get("line", "?")
+            msg_txt = iss.get("message", "")
+            lines.append(f"  {sev_emoji} Line {ln}: {msg_txt}")
+        if len(issues) > 5:
+            lines.append(f"  *…and {len(issues) - 5} more issues*")
+
+        if suggestions:
+            lines.append("💡 **Suggestions:**")
+            for s in suggestions[:3]:
+                lines.append(f"  • {s}")
+
+        if data.get("gitlab_comment_url"):
+            lines.append(f"🦊 **Posted to GitLab MR:** {data['gitlab_comment_url']}")
+
+    elif skill_name == "gitlab_reporter":
+        url = data.get("url", "")
+        iid = data.get("iid", "?")
+        action = data.get("action", "file_issue")
+        if action == "file_issue":
+            lines.append(f"🦊 **GitLab Issue #{iid} filed successfully!**")
+            if url:
+                lines.append(f"🔗 {url}")
+        elif action == "post_mr_comment":
+            lines.append("🦊 **Posted code review comment to GitLab MR.**")
+            if url:
+                lines.append(f"🔗 {url}")
+        else:
+            lines.append("✅ GitLab action completed.")
 
     else:
         # Generic fallback: clean up the raw message

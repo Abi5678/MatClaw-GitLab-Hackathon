@@ -58,6 +58,17 @@ NL_TO_SKILL: dict[str, str] = {
     "fix and run": "file_doctor",
     "check file": "file_doctor",
     "debug file": "file_doctor",
+    "analyze signal": "signal_analyzer",
+    "run fft": "signal_analyzer",
+    "frequency analysis": "signal_analyzer",
+    "spectrum": "signal_analyzer",
+    "review code": "code_reviewer",
+    "check code": "code_reviewer",
+    "lint": "code_reviewer",
+    "file issue": "gitlab_reporter",
+    "create ticket": "gitlab_reporter",
+    "report bug": "gitlab_reporter",
+    "open issue": "gitlab_reporter",
 }
 
 
@@ -693,6 +704,90 @@ def store_lesson(
     )
     _log_to_journal(app_ctx, f"store_lesson: {skill_name} -> {lesson[:100]}")
     return f"Lesson stored (id: {entry_id})."
+
+
+@mcp.tool()
+def file_gitlab_issue(
+    title: str,
+    body: str,
+    ctx: Context[ServerSession, MatClawContext],
+    labels: str = "matclaw-auto",
+) -> str:
+    """File a GitLab Issue from MatClaw.
+
+    Requires GITLAB_TOKEN and GITLAB_PROJECT_ID to be set.
+    Use this after a skill failure, debug fix, or any event worth tracking.
+
+    Args:
+        title: Issue title (short, descriptive)
+        body: Issue body in Markdown
+        labels: Comma-separated GitLab labels (default: matclaw-auto)
+    """
+    from src.matclaw.config.base_config import GitLabSettings
+    from src.matclaw.skills.gitlab_reporter.logic import file_issue
+
+    app_ctx = _get_app_ctx(ctx)
+    gl = GitLabSettings.from_env()
+    label_list = [l.strip() for l in labels.split(",") if l.strip()]
+
+    try:
+        result = file_issue(title, body, label_list, gl)
+        if result.get("skipped"):
+            return "GitLab credentials not configured (GITLAB_TOKEN / GITLAB_PROJECT_ID missing)."
+        url = result.get("url", "")
+        iid = result.get("iid", "?")
+        _log_to_journal(app_ctx, f"file_gitlab_issue: #{iid} — {title[:80]}")
+        return f"✅ Issue #{iid} filed: {url}"
+    except Exception as exc:
+        logger.exception("file_gitlab_issue failed: %s", exc)
+        return f"Error filing issue: {exc}"
+
+
+@mcp.tool()
+def run_signal_analyzer(
+    ctx: Context[ServerSession, MatClawContext],
+    signal_name: str = "x",
+    fs: float = 1000.0,
+    n_harmonics: int = 3,
+) -> str:
+    """Run FFT spectral analysis on a MATLAB workspace signal.
+
+    Args:
+        signal_name: Name of the workspace variable (1-D numeric array)
+        fs: Sampling frequency in Hz (default 1000)
+        n_harmonics: Number of harmonics to detect beyond fundamental (default 3)
+    """
+    app_ctx = _get_app_ctx(ctx)
+    return _run_skill_and_log(
+        app_ctx,
+        "signal_analyzer",
+        "run_signal_analyzer",
+        skill_kwargs={"signal_name": signal_name, "fs": fs, "n_harmonics": n_harmonics},
+    )
+
+
+@mcp.tool()
+def run_code_reviewer(
+    file_path: str,
+    ctx: Context[ServerSession, MatClawContext],
+    post_to_gitlab: bool = True,
+) -> str:
+    """Review a MATLAB .m file for quality, bugs, and style issues.
+
+    Combines MATLAB static analysis with LLM-powered review.
+    Optionally posts findings as a GitLab MR comment.
+
+    Args:
+        file_path: Path to the .m file to review
+        post_to_gitlab: Whether to post findings to GitLab MR (requires GITLAB_TOKEN + GITLAB_MR_IID)
+    """
+    app_ctx = _get_app_ctx(ctx)
+    return _run_skill_and_log(
+        app_ctx,
+        "code_reviewer",
+        "run_code_reviewer",
+        skill_kwargs={"file_path": file_path, "post_to_gitlab": post_to_gitlab},
+    )
 
 
 def main() -> None:

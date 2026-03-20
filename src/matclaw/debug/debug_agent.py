@@ -695,6 +695,28 @@ class DebugAgent:
             except Exception:
                 logger.exception("Failed to store debug fix in knowledge base.")
 
+        # Auto-file a GitLab Issue when credentials are available
+        try:
+            from src.matclaw.config.base_config import GitLabSettings
+            from src.matclaw.skills.gitlab_reporter.logic import file_debug_fix_issue
+            gl = GitLabSettings.from_env()
+            if gl.token and gl.project_id and gl.auto_file_on_fix:
+                issue = file_debug_fix_issue(
+                    source_file=str(source_path),
+                    original_error=original_error,
+                    error_type=parsed.get("type", "unknown"),
+                    explanation=explanation,
+                    settings=gl,
+                )
+                if issue.get("url"):
+                    logger.info("Auto-filed GitLab Issue: %s", issue["url"])
+                    self._journal(
+                        f"GitLab Issue filed: {issue['url']}",
+                        source="DebugAgent",
+                    )
+        except Exception:
+            logger.debug("GitLab auto-issue filing skipped (non-fatal).")
+
     def _journal(self, summary: str, source: str = "DebugAgent", artifact_paths: list[str] | None = None) -> None:
         if self.journal_path is None:
             return

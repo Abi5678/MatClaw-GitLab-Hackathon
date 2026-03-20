@@ -16,9 +16,12 @@ src/matclaw/config/__init__.py
 src/matclaw/config/base_config.py
 src/matclaw/config/logging_config.py
 src/matclaw/core/__init__.py
+src/matclaw/core/experiment.py
+src/matclaw/core/job_manager.py
 src/matclaw/core/rpi_executor.py
 src/matclaw/debug/__init__.py
 src/matclaw/debug/debug_agent.py
+src/matclaw/debug/prompts.py
 src/matclaw/gateways/__init__.py
 src/matclaw/gateways/keystroke_manager.py
 src/matclaw/gateways/nl_router.py
@@ -27,6 +30,7 @@ src/matclaw/gateways/voice_client.py
 src/matclaw/gateways/voice_listener.py
 src/matclaw/llm/__init__.py
 src/matclaw/llm/context_loader.py
+src/matclaw/llm/llm_client.py
 src/matclaw/llm/nemotron_client.py
 src/matclaw/llm/tools.py
 src/matclaw/matlab/__init__.py
@@ -34,10 +38,14 @@ src/matclaw/matlab/matlab_bridge.py
 src/matclaw/mcp/__init__.py
 src/matclaw/mcp/server.py
 src/matclaw/memory/__init__.py
+src/matclaw/memory/archival.py
+src/matclaw/memory/consolidator.py
+src/matclaw/memory/knowledge_base.py
 src/matclaw/memory/memory.py
 src/matclaw/memory/memory_manager.py
 src/matclaw/memory/schemas.py
 src/matclaw/security/__init__.py
+src/matclaw/security/file_access.py
 src/matclaw/security/guardrail.py
 src/matclaw/sentry/__init__.py
 src/matclaw/sentry/sync_handler.py
@@ -54,6 +62,7 @@ src/matclaw/ui/app.py
 src/matclaw/ui/components/__init__.py
 src/matclaw/ui/components/agent_activity.py
 src/matclaw/ui/components/engineering_callout.py
+src/matclaw/ui/components/hybrid_rpi_panel.py
 src/matclaw/ui/components/interactive_tuner.py
 src/matclaw/ui/components/skills_sidebar.py
 src/matclaw/ui/components/status_indicator.py

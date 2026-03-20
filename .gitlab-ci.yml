@@ -1,0 +1,119 @@
+##############################################################################
+# MatClaw — GitLab CI/CD Pipeline
+#
+# Stages:
+#   lint      → ruff style checks
+#   test      → pytest (no MATLAB required, bridge is mocked)
+#   build     → python wheel
+#   smoke     → headless import / skill discovery smoke tests
+#
+# Artifacts:
+#   - data/plots/   (plots produced by skills)
+#   - LAB_JOURNAL.md (autonomous run log)
+#   - dist/          (built wheel)
+##############################################################################
+
+image: python:3.12-slim
+
+variables:
+  PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
+  MATCLAW_MATLAB__ENABLED: "false"    # disable MATLAB engine in CI
+  MATCLAW_MEMORY__BACKEND: "inmemory" # no ChromaDB needed for unit tests
+
+cache:
+  paths:
+    - .cache/pip
+    - .venv/
+
+stages:
+  - lint
+  - test
+  - build
+  - smoke
+
+# ---------------------------------------------------------------------------
+# Shared setup
+# ---------------------------------------------------------------------------
+.setup: &setup
+  before_script:
+    - python -m venv .venv
+    - source .venv/bin/activate
+    - pip install --upgrade pip
+    - pip install -e ".[dev]"
+
+# ---------------------------------------------------------------------------
+# Lint
+# ---------------------------------------------------------------------------
+lint:
+  stage: lint
+  <<: *setup
+  script:
+    - ruff check src/ --select E,F,W --ignore E501,W291,W293
+  allow_failure: false
+
+# ---------------------------------------------------------------------------
+# Test (no MATLAB)
+# ---------------------------------------------------------------------------
+test:
+  stage: test
+  <<: *setup
+  script:
+    - pytest tests/ -v --tb=short --junitxml=report.xml
+  artifacts:
+    when: always
+    reports:
+      junit: report.xml
+    paths:
+      - data/plots/
+      - LAB_JOURNAL.md
+    expire_in: 7 days
+
+# ---------------------------------------------------------------------------
+# Build wheel
+# ---------------------------------------------------------------------------
+build:
+  stage: build
+  <<: *setup
+  script:
+    - pip install build
+    - python -m build --wheel
+  artifacts:
+    paths:
+      - dist/
+    expire_in: 30 days
+
+# ---------------------------------------------------------------------------
+# Smoke tests — headless import & skill discovery
+# ---------------------------------------------------------------------------
+smoke:
+  stage: smoke
+  <<: *setup
+  script:
+    # Verify all skill modules import cleanly
+    - |
+      python - <<'PYEOF'
+      import sys
+      from src.matclaw.skills import list_skills, load_skill_logic
+      skills = list_skills()
+      print(f"Discovered {len(skills)} skills: {skills}")
+      assert len(skills) >= 6, f"Expected >= 6 skills, got {len(skills)}"
+      for name in skills:
+          mod = load_skill_logic(name)
+          assert mod is not None, f"Skill '{name}' failed to load"
+          assert hasattr(mod, 'run'), f"Skill '{name}' has no run()"
+      print("All skills loaded OK")
+      PYEOF
+    # Verify config loads
+    - |
+      python - <<'PYEOF'
+      from src.matclaw.config.base_config import MatClawSettings, GitLabSettings
+      s = MatClawSettings()
+      g = GitLabSettings()
+      print(f"Config loaded: provider={s.llm.provider}, gitlab.base_url={g.base_url}")
+      PYEOF
+    # Verify MCP server can be imported (not started)
+    - python -c "from src.matclaw.mcp import server; print('MCP server module OK')"
+  artifacts:
+    paths:
+      - data/plots/
+    expire_in: 1 day

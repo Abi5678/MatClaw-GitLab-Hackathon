@@ -154,6 +154,35 @@ class VisionSettings(BaseModel):
     model: str = Field(default="gemini-2.0-flash", description="Model name for vision (NVIDIA VLMs use different model IDs).")
 
 
+class GitLabSettings(BaseModel):
+    """GitLab integration: auto-file issues, post MR comments."""
+
+    token: str = Field(default="", description="GitLab Personal Access Token (or set GITLAB_TOKEN).")
+    project_id: str = Field(default="", description="GitLab project ID or path (or set GITLAB_PROJECT_ID).")
+    base_url: str = Field(default="https://gitlab.com", description="GitLab instance base URL.")
+    auto_file_on_fix: bool = Field(
+        default=True,
+        description="Automatically file a GitLab Issue when the debug agent fixes a bug.",
+    )
+    mr_iid: Optional[str] = Field(
+        default=None,
+        description="Merge Request IID for posting code review comments (or set GITLAB_MR_IID).",
+    )
+
+    class Config:
+        env_prefix = ""
+        populate_by_name = True
+
+    @classmethod
+    def from_env(cls) -> "GitLabSettings":
+        import os
+        return cls(
+            token=os.environ.get("GITLAB_TOKEN", ""),
+            project_id=os.environ.get("GITLAB_PROJECT_ID", ""),
+            mr_iid=os.environ.get("GITLAB_MR_IID"),
+        )
+
+
 class SyncSettings(BaseModel):
     enabled: bool = Field(default=False)
     mode: str = Field(default="rsync")
@@ -182,6 +211,7 @@ class MatClawSettings(BaseSettings):
     file_doctor: FileDoctorSettings = Field(default_factory=FileDoctorSettings)
     long_term_memory: LongTermMemorySettings = Field(default_factory=LongTermMemorySettings)
     sync: SyncSettings = Field(default_factory=SyncSettings)
+    gitlab: GitLabSettings = Field(default_factory=GitLabSettings.from_env)
 
     class Config:
         env_prefix = "MATCLAW_"

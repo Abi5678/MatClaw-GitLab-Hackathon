@@ -1,116 +1,274 @@
 # MatClaw — Autonomous Agentic OS for MATLAB
 
-**MatClaw is the first Autonomous Agentic OS for MATLAB engineers.** It runs a persistent Research–Plan–Implement (RPI) loop: it researches context from long-term memory, plans actions, and executes them against a live MATLAB kernel—with self-correction, file-triggered sentry, and remote control via Telegram. All autonomous actions are recorded in `LAB_JOURNAL.md`, the single source of truth for the lab.
+[![pipeline status](https://gitlab.com/Abi5678/matclaw/badges/main/pipeline.svg)](https://gitlab.com/Abi5678/matclaw/-/pipelines)
+[![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/)
+[![NVIDIA Nemotron](https://img.shields.io/badge/LLM-NVIDIA%20Nemotron-76b900?logo=nvidia)](https://developer.nvidia.com/nemotron)
+[![GitLab AI Hackathon](https://img.shields.io/badge/GitLab%20AI%20Hackathon-2026-fc6d26?logo=gitlab)](https://gitlab.devpost.com)
+[![MCP Protocol](https://img.shields.io/badge/MCP-Model%20Context%20Protocol-blueviolet)](https://modelcontextprotocol.io)
+
+**MatClaw is the first Autonomous Agentic OS for MATLAB engineers.** It runs a persistent **Research–Plan–Implement (RPI)** loop: research context from long-term memory → plan actions → execute against a live MATLAB kernel — with self-correction, GitLab-native integration, and autonomous bug filing.
 
 ---
 
-## Key Innovations
+## 🏗️ Architecture
 
-| Innovation | Description |
-|------------|-------------|
-| **Persistent RPI Loop** | Research (ChromaDB + context), Plan (lessons learned + targets), Execute (skill run). Autonomous self-correction via the debug agent and environment auditing before heavy runs. |
-| **Digital Twin Sync** | Rsync or cloud-folder sync between laptop and server. `/sync` in Telegram pulls from a remote; synced files flow through the Sentry pipeline into `data_in`. |
-| **Mobile Gateway** | Remote orchestration and plot delivery via Telegram: `/status`, `/audit`, `/report`, `/run <skill>`, `/sync`, and HITL "Proceed? [Yes/No]" for long-running tasks. Vision analyst summarizes `.png` artifacts before sending. |
-| **Long-Term Memory** | ChromaDB-backed MemoryManager stores artifacts and embeddings. Skills feed "lessons learned" into every RPI cycle; reports and PID runs are persisted for future context. |
+```mermaid
+graph TD
+    User["👤 User / Streamlit UI"] -->|Natural language| NL["NL Router\n(NVIDIA Nemotron)"]
+    NL -->|intent| RPI["RPIExecutor\n(Research → Plan → Implement)"]
 
----
+    RPI -->|Research| KB[("ChromaDB\nKnowledge Base")]
+    RPI -->|Execute skill| Bridge["MatlabBridge\n(thread-safe engine)"]
+    Bridge -->|live kernel| MATLAB["🔬 MATLAB R2025b"]
 
-## Architecture
+    RPI -->|lessons learned| KB
+    RPI -->|on bug fix| GitLab["🦊 GitLab Issues\n(auto-filed)"]
 
-MatClaw is built for a **multi-agent** workflow: an **Architect** (orchestrator), **Researcher** (context + memory), **Coder** (MATLAB execution), and **Reviewer** (validation and rollback). The **Model Context Protocol (MCP)** layer exposes tools and resources so LLM clients can drive the MATLAB kernel—run code, query memory, trigger skills, and read status. The daemon keeps the MATLAB bridge warm, the Sentry watching `data_in`, and the RPI executor ready for skill runs and HITL-gated long jobs. `LAB_JOURNAL.md` logs every Sentry-triggered run with timestamps and artifact links; it is the authoritative record of what MatClaw did and when.
+    Debug["Debug Agent\n(autonomous fix)"] -->|patches .m file| Bridge
+    Debug -->|stores fix| KB
+    Debug -->|files issue| GitLab
 
----
+    MCP["MCP Server\n(port 9901)"] -->|tools| RPI
+    NAT["NVIDIA NAT\n(ReAct agent)"] -->|calls| MCP
 
-## Quick Start
-
-1. **Configure `.env`** with your Telegram bot token and optional chat ID:
-   ```bash
-   TELEGRAM_BOT_TOKEN=your_bot_token_from_BotFather
-   TELEGRAM_CHAT_ID=optional_default_chat_id
-   ```
-
-2. **Build the MATLAB Engine for Python wheel** (required for the MATLAB bridge). On a machine with MATLAB installed:
-   ```bash
-   cd $MATLABROOT/extern/engines/python
-   python setup.py bdist_wheel
-   cp dist/matlab_engine*.whl /path/to/MatClaw/wheels/
-   ```
-   **Note:** `$MATLABROOT` is your MATLAB installation root (e.g. `/usr/local/MATLAB/R2024a`). The wheel is under `extern/engines/python`. Uncomment the wheel `COPY` and `pip install` block in the Dockerfile if you run MatClaw in Docker.
-
-3. **Launch the stack:**
-   ```bash
-   ./scripts/launch.sh
-   ```
-   Then open Telegram, find your bot, send `/start`, and run `/status` for the first check. Use `/audit`, `/report`, `/run <skill_name>`, or `/sync` as needed.
+    CI["GitLab CI/CD\n(.gitlab-ci.yml)"] -->|lint + test + smoke| RPI
+    CI -->|artifacts| Artifacts["📊 Plots + Lab Journal"]
+```
 
 ---
 
-## Skill Extensibility
+## ✨ Key Features
 
-Skills live under **`src/matclaw/skills/`**. Each skill is a folder:
-
-- **`SKILL.md`** — Instruction manual for the agent: when to use, inputs/outputs, constraints, and how the RPI loop applies (Research → Plan → Execute).
-- **`logic.py`** — Python bridge exposing `research()`, `plan()`, `execute()`, and a one-shot `run()`; uses `MatlabBridge` and Pydantic.
-- **`templates/`** — Predefined `.m` (or `.mlx`) scripts the skill adds to the MATLAB path and invokes.
-
-To teach MatClaw a new engineering domain: add a folder `src/matclaw/skills/<skill_name>/`, write **SKILL.md** (purpose, when to use, I/O, constraints, RPI steps), implement **logic.py** with `research` / `plan` / `execute` / `run`, and drop any MATLAB templates into **templates/**. The daemon discovers skills via `list_skills()` and loads instructions with `get_skill_instructions(skill_name)`; the RPI executor and Sentry can then invoke the new skill by name. No core code changes required—extend by adding a new skill directory and its SKILL.md.
-
----
-
-## Lab Journal
-
-All autonomous actions (Sentry-triggered runs, artifact links) are appended to **`LAB_JOURNAL.md`** (config: `lab_journal.path`). Each line follows: `- **YYYY-MM-DD HH:MM AM/PM** — {summary} — [artifact1](path) [artifact2](path)`. Treat it as the source of truth for what MatClaw did and which files it used.
+| Feature | Description |
+|---------|-------------|
+| **RPI Loop** | Research (ChromaDB + lessons) → Plan → Execute against live MATLAB kernel |
+| **7 Skills** | PID optimizer, workspace auditor, signal analyzer, code reviewer, report generator, GitLab reporter, Simulink runner |
+| **Autonomous Debug** | Detects MATLAB errors, applies heuristic + LLM fix, sandboxes, applies with `.bak` backup |
+| **GitLab Integration** | Auto-files Issues on bug fixes; posts code review as MR comments; CI pipeline with artifact publishing |
+| **Long-Term Memory** | ChromaDB semantic store + SQLite experiments + LLM-powered consolidation of lessons |
+| **MCP Protocol** | 20+ tools exposed via Model Context Protocol — drive MATLAB from any LLM client |
+| **NVIDIA Nemotron** | Powers the NL router for intent classification (run_skill / execute_code / analyze_file) |
 
 ---
 
-## NVIDIA Nemotron & NeMo Agent Toolkit
+## 🛠️ Skills
 
-MatClaw supports **NVIDIA Nemotron** for NL routing (Telegram natural language) and **NVIDIA NeMo Agent Toolkit (NAT)** for powerful ReAct-style agents that use MatClaw's MCP tools.
-
-### Nemotron LLM (default)
-Set `NVIDIA_API_KEY` in `.env`. The NL router uses Nemotron for intent classification. Configure via `MATCLAW_LLM__PROVIDER=nvidia` and `MATCLAW_LLM__MODEL=nvidia/nvidia-nemotron-nano-9b-v2`.
-
-### NeMo Agent Toolkit (NAT)
-Use NAT as an MCP client to drive MatClaw with ReAct reasoning:
-
-1. **Start MatClaw MCP server** (HTTP mode):
-   ```bash
-   python -m src.matclaw.mcp.server --http
-   # Server: http://127.0.0.1:9901/mcp
-   ```
-
-2. **Install NAT with MCP**: `pip install "nvidia-nat[mcp]"`
-
-3. **Run NAT workflow**:
-   ```bash
-   export NVIDIA_API_KEY=your_nvapi_key
-   nat run --config_file workflows/nat_matclaw_mcp.yml --input "Plot a sine wave"
-   nat run --config_file workflows/nat_matclaw_mcp.yml --input "Check my workspace"
-   ```
-
-4. **Or launch NAT UI** for interactive chat:
-   ```bash
-   nat serve --config_file workflows/nat_matclaw_mcp.yml
-   ```
-
-The workflow (`workflows/nat_matclaw_mcp.yml`) connects NAT to MatClaw's MCP tools: `run_matlab_code`, `trigger_skill`, `run_workspace_auditor`, `run_pid_optimizer`, `run_report_generator`, `list_available_skills`.
+| Skill | Trigger | What it does |
+|-------|---------|-------------|
+| `pid_optimizer` | "run pid optimizer" | Tune Kp/Ki/Kd via observation loop; reaches target rise time & overshoot |
+| `workspace_auditor` | "audit workspace" | Scan MATLAB workspace: variable sizes, OOM risk, license status |
+| `signal_analyzer` | "analyze signal X" | FFT + spectral analysis: dominant frequency, harmonics, SNR, power spectrum plot |
+| `code_reviewer` | "review matclaw_demo.m" | Static analysis + LLM review: quality score (0–100), issues by line, MR comment |
+| `report_generator` | "generate report" | Compile lessons learned + plots into Markdown report |
+| `gitlab_reporter` | "file issue" / auto | Auto-file GitLab Issues on bug fixes; post MR review comments |
+| `simulink_runner` | "simulate my_model" | Load-compile-run a `.slx` Simulink model |
 
 ---
 
-## Status
+## 🦊 GitLab Integration
 
-🚀 RPI loop, ChromaDB memory, Sentry, HITL gate, Vision analyst, Digital Twin sync, Docker + one-click launch.  
-🧪 MCP server with tools; NVIDIA Nemotron + NAT integration for agentic MATLAB workflows.
+MatClaw is deeply integrated with GitLab — it doesn't just *live* on GitLab, it *uses* GitLab as part of the engineering workflow:
+
+### Auto-File Issues on Bug Fixes
+When the debug agent autonomously fixes a MATLAB bug, it immediately files a GitLab Issue:
+
+```
+🐛 [MatClaw Auto-Fix] undefined_function in `test.m`
+
+**File:** /matlab/test.m
+**Error type:** `undefined_function`
+
+### Original Error
+Undefined variable 'EvolvedData' on line 7.
+
+### Fix Applied
+Added variable declaration with nargin guard.
+```
+
+### MR Code Review Comments
+Running `code_reviewer` on a `.m` file posts findings directly to the active Merge Request:
+
+```markdown
+## 🔍 MatClaw Code Review — `pid_controller.m`
+**Score:** 82/100 (Grade B) | Lines: 45 | Functions: 2 | Comments: 22%
+
+| Line | Severity | Message |
+|------|----------|---------|
+| 12   | 🟡 warning | Magic number 9.81 — consider named constant GRAVITY |
+| 27   | 🔴 error   | Undeclared variable 'output_buffer' |
+```
+
+### CI/CD Pipeline
+Every push triggers: **lint → test → build → smoke**
+
+- Tests run with mocked MATLAB bridge — no engine required in CI
+- Artifacts: `data/plots/`, `LAB_JOURNAL.md`, built wheel
+- Green pipeline badge at top of this README
+
+Set environment variables in GitLab CI/CD settings:
+```ini
+GITLAB_TOKEN=glpat-...
+GITLAB_PROJECT_ID=Abi5678/matclaw
+GITLAB_MR_IID=42
+NVIDIA_API_KEY=nvapi-...
+```
 
 ---
 
-## Project Progress & Next Updates
+## 🚀 Quick Start
 
-- **Current progress**
-  - Core MatClaw architecture is in place: multi-agent RPI loop, MATLAB bridge, Sentry, HITL, and lab journal wiring.
-  - Streamlit UI (`src/matclaw/ui/app.py`) is running against the Python 3.11 virtual environment.
-  - MCP server and NVIDIA Nemotron / NeMo Agent Toolkit integration are wired via `pyproject.toml` and `workflows/nat_matclaw_mcp.yml`.
-- **Next near-term updates**
-  - Harden and document a few reference skills under `src/matclaw/skills/` (e.g., PID tuning, workspace auditing, reporting).
-  - Add automated tests and a lightweight CI workflow (lint, type-check, and smoke tests for the MCP server and UI).
-  - Publish more detailed setup and troubleshooting docs for MATLAB Engine, Docker, and remote (Telegram) orchestration.
+### Requirements
+- Python 3.12+
+- MATLAB R2023a+ with Python engine installed
+- `NVIDIA_API_KEY` for Nemotron NL routing
+
+### Install
+```bash
+git clone https://gitlab.com/Abi5678/matclaw.git
+cd matclaw
+python -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev]"
+```
+
+### Configure `.env`
+```ini
+NVIDIA_API_KEY=nvapi-...
+GITLAB_TOKEN=glpat-...
+GITLAB_PROJECT_ID=Abi5678/matclaw
+MATCLAW_MATLAB__SESSION_NAME=MatClawShared
+```
+
+### Install MATLAB Engine (one-time)
+In your **MATLAB Command Window**:
+```matlab
+cd(fullfile(matlabroot,'extern','engines','python'))
+system('pip install .')
+```
+
+### Launch
+```bash
+# Streamlit UI
+streamlit run src/matclaw/ui/app.py
+
+# MCP server (for NVIDIA NAT or other LLM clients)
+python -m src.matclaw.mcp.server --http
+# → http://127.0.0.1:9901/mcp
+```
+
+### Try in the UI
+```
+"run pid optimizer"          → PID tuning with conversational results
+"audit workspace"            → workspace variable analysis
+"analyze signal wave_sin"    → FFT spectral analysis
+"review matclaw_demo.m"      → code quality score + issues
+"check test.m"               → autonomous analyze → fix → run pipeline
+"file issue"                 → file a GitLab Issue manually
+```
+
+---
+
+## 🧩 Adding a New Skill
+
+MatClaw auto-discovers skills — **no core code changes needed**:
+
+```
+src/matclaw/skills/my_skill/
+├── SKILL.md        ← Instructions for the agent (when/how to use)
+├── logic.py        ← research() + plan() + execute() + run()
+└── templates/
+    └── my_code.m   ← MATLAB template (optional)
+```
+
+`logic.py` contract:
+```python
+def research(matlab_bridge, **kwargs) -> dict: ...
+def plan(research_data, **kwargs) -> dict: ...
+def execute(matlab_bridge, plan_data, **kwargs) -> SkillResult: ...
+def run(matlab_bridge, **kwargs) -> SkillResult:
+    return execute(matlab_bridge, plan(research(matlab_bridge, **kwargs), **kwargs), **kwargs)
+```
+
+Restart → skill is auto-discovered by `list_skills()` and immediately available in Streamlit, MCP server, NL router, and CI smoke tests.
+
+---
+
+## 🧠 Long-Term Memory
+
+MatClaw remembers across sessions:
+
+```
+"what PID gains worked best last month?"
+→ ChromaDB semantic search
+→ "Kp=1.2, Ki=0.3, Kd=0.05 gave settling_time=2.1s on 2026-02-15"
+
+"consolidate memory"
+→ LLM analyzes last 20 PID experiments
+→ Stores: "When Kp > 1.5, system oscillates. Optimal Kd range: 0.03–0.07."
+```
+
+Storage layers:
+- **ChromaDB** (`matclaw_knowledge`) — typed semantic entries: `result / lesson / strategy / failure / debug_fix`
+- **SQLite** (`.matclaw_experiments.sqlite3`) — timestamped runs with metrics, trends, best-experiment queries
+- **LAB_JOURNAL.md** — append-only human-readable audit log of every autonomous action
+
+---
+
+## 🤖 NVIDIA Nemotron + NeMo Agent Toolkit
+
+MatClaw uses **NVIDIA Nemotron** for NL routing and supports **NVIDIA NeMo Agent Toolkit (NAT)**:
+
+```bash
+# Start MCP server
+python -m src.matclaw.mcp.server --http
+
+# Run NAT ReAct agent
+nat run --config workflows/nat_matclaw_mcp.yml \
+  --input "Analyze my signal and optimize the PID controller"
+```
+
+NAT autonomously chains:
+1. `run_signal_analyzer()` → finds 60 Hz interference
+2. `run_workspace_auditor()` → checks memory before heavy run
+3. `run_pid_optimizer()` → tunes gains, returns conversational result
+
+Configure: `MATCLAW_LLM__PROVIDER=nvidia`, `MATCLAW_LLM__MODEL=nvidia/nvidia-nemotron-nano-9b-v2`
+
+---
+
+## 📁 Project Structure
+
+```
+matclaw/
+├── .gitlab-ci.yml              ← CI: lint + test + build + smoke
+├── src/matclaw/
+│   ├── skills/
+│   │   ├── pid_optimizer/      ← PID tuning
+│   │   ├── workspace_auditor/  ← Memory/license audit
+│   │   ├── signal_analyzer/    ← FFT spectral analysis ✨
+│   │   ├── code_reviewer/      ← Static + LLM code review ✨
+│   │   ├── gitlab_reporter/    ← GitLab Issues + MR comments ✨
+│   │   ├── report_generator/   ← Markdown report compilation
+│   │   └── simulink_runner/    ← Simulink model simulation
+│   ├── core/rpi_executor.py    ← Research → Plan → Execute orchestrator
+│   ├── debug/debug_agent.py    ← Autonomous MATLAB error recovery
+│   ├── memory/knowledge_base.py← Typed semantic knowledge (ChromaDB)
+│   ├── gateways/nl_router.py   ← NVIDIA Nemotron intent classification
+│   ├── mcp/server.py           ← 20+ MCP tools for LLM clients
+│   └── ui/app.py               ← Streamlit control plane
+├── tests/                      ← pytest suite (24 tests, no MATLAB required)
+├── matlab/                     ← Demo .m files (matclaw_demo.m, etc.)
+└── LAB_JOURNAL.md              ← Autonomous run audit log
+```
+
+---
+
+## 🏆 GitLab AI Hackathon 2026
+
+Submitted to [gitlab.devpost.com](https://gitlab.devpost.com)
+
+**What makes MatClaw stand out:**
+- 🦊 **GitLab-first** — CI pipeline, auto-issues, MR comments are core features, not add-ons
+- 🤖 **Truly autonomous** — the agent fixes bugs AND files the ticket, no human required
+- 🧠 **Gets smarter** — long-term memory means every run makes the next one better
+- 🔌 **Extensible** — new engineering domain in one folder, zero core changes
+- 📡 **NVIDIA-powered** — Nemotron NL routing + NAT ReAct orchestration
