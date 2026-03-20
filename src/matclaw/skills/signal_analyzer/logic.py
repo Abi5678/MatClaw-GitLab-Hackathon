@@ -102,9 +102,13 @@ def plan(research_data: dict[str, Any], **kwargs) -> dict[str, Any]:
         signal_name = "x"  # fallback default
 
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    plot_dir = Path("data/plots")
-    plot_dir.mkdir(parents=True, exist_ok=True)
-    plot_path = str(plot_dir / f"spectrum_{signal_name}_{timestamp}.png")
+    # Use caller-supplied plot_path if given, otherwise build an absolute path
+    if kwargs.get("plot_path"):
+        plot_path = str(Path(kwargs["plot_path"]).resolve())
+    else:
+        plot_dir = Path(__file__).resolve().parents[4] / "data" / "plots"
+        plot_dir.mkdir(parents=True, exist_ok=True)
+        plot_path = str(plot_dir / f"spectrum_{signal_name}_{timestamp}.png")
 
     return {
         "signal_name": signal_name,

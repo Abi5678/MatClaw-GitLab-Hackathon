@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Check, MoreHorizontal, Send, Mic } from 'lucide-react'
+import ReactMarkdown from 'react-markdown'
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer
@@ -102,33 +103,90 @@ function TelemetryBar() {
   )
 }
 
+// ─── API base URL ────────────────────────────────────────────────────────────
+const API = 'http://localhost:8000'
+
+type Msg = { role: string; text: string; ts: string; plotUrl?: string }
+
 // ─── Chat ───────────────────────────────────────────────────────────────────
 function ConversationalLab() {
-  const [msgs, setMsgs] = useState(chatHistory)
+  const [msgs, setMsgs] = useState<Msg[]>(chatHistory)
   const [input, setInput] = useState('')
   const [typing, setTyping] = useState(false)
+  const [apiOnline, setApiOnline] = useState(false)
   const endRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth' }) }, [msgs, typing])
 
-  const send = () => {
+  // Check if API is online on mount
+  useEffect(() => {
+    fetch(`${API}/api/status`).then(() => setApiOnline(true)).catch(() => setApiOnline(false))
+  }, [])
+
+  const ts = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+
+  const send = async () => {
     if (!input.trim()) return
-    const userMsg = { role: 'user', text: input.trim(), ts: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }
-    setMsgs(m => [...m, userMsg])
+    const text = input.trim()
+    setMsgs(m => [...m, { role: 'user', text, ts: ts() }])
     setInput('')
     setTyping(true)
-    setTimeout(() => {
+
+    if (!apiOnline) {
+      // fallback mock
+      setTimeout(() => {
+        setTyping(false)
+        setMsgs(m => [...m, {
+          role: 'ai',
+          text: '⚙️ Processing with NVIDIA Nemotron...\n✅ RPI loop complete. Research → Plan → Execute ran in 1.2s.\n\n⚠️ API offline — start the FastAPI server to get live results.',
+          ts: ts(),
+        }])
+      }, 1200)
+      return
+    }
+
+    try {
+      const res = await fetch(`${API}/api/run`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text }),
+      })
+      const data = await res.json()
       setTyping(false)
-      setMsgs(m => [...m, {
-        role: 'ai',
-        text: '⚙️ Processing with NVIDIA Nemotron...\n✅ RPI loop complete. Research → Plan → Execute ran in 1.2s.',
-        ts: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-      }])
-    }, 1800)
+
+      const plotUrl = data.plot_url ? `${API}${data.plot_url}` : undefined
+      const icon = data.success ? '✅' : '❌'
+      const skillLabel = data.skill?.replace(/_/g, ' ').replace(/\b\w/g, (c: string) => c.toUpperCase())
+      let responseText = `${icon} **${skillLabel}** · RPI complete\n\n${data.message}`
+      if (data.data?.score !== undefined) {
+        responseText += `\n\n📊 **Score:** ${data.data.score}/100 — Grade **${data.data.grade}**`
+      }
+      if (data.data?.dominant_freq_hz !== undefined) {
+        responseText += `\n\n🎵 **Dominant:** ${data.data.dominant_freq_hz} Hz`
+        responseText += `\n📶 **SNR:** ${data.data.snr_db} dB`
+        if (data.data.harmonics_hz?.length) {
+          responseText += `\n🎸 **Harmonics:** ${data.data.harmonics_hz.join(', ')} Hz`
+        }
+      }
+      if (data.error) {
+        responseText += `\n\n⚠️ ${data.error}`
+      }
+
+      setMsgs(m => [...m, { role: 'ai', text: responseText, ts: ts(), plotUrl }])
+    } catch (err) {
+      setTyping(false)
+      setMsgs(m => [...m, { role: 'ai', text: `❌ API error: ${err}`, ts: ts() }])
+    }
   }
 
   return (
     <div className="flex flex-col h-full">
+      {/* API status bar */}
+      <div className="px-3 pb-1 flex items-center gap-2">
+        <span className={`w-1.5 h-1.5 rounded-full ${apiOnline ? 'bg-emerald-400' : 'bg-red-400'}`} />
+        <span className="text-[10px] text-zinc-500">{apiOnline ? 'API connected — live MATLAB' : 'API offline — mock mode'}</span>
+      </div>
+
       {/* Search bar */}
       <div className="px-3 pb-2">
         <input className="chat-input w-full text-xs px-3 py-1.5" placeholder="🔍 Search conversation..." readOnly />
@@ -144,7 +202,6 @@ function ConversationalLab() {
               animate={{ opacity: 1, y: 0 }}
               className={`flex gap-2 ${m.role === 'user' ? 'flex-row-reverse' : ''}`}
             >
-              {/* Avatar */}
               <div className={`w-7 h-7 rounded-full flex-shrink-0 flex items-center justify-center text-xs font-bold ${
                 m.role === 'user'
                   ? 'bg-gradient-to-br from-cyan-400 to-purple-500 text-white'
@@ -153,19 +210,41 @@ function ConversationalLab() {
                 {m.role === 'user' ? 'A' : '🤖'}
               </div>
               <div className={`max-w-[80%] ${m.role === 'user' ? 'items-end' : 'items-start'} flex flex-col gap-0.5`}>
-                <span className="text-[10px] text-zinc-500">{m.role === 'user' ? 'Anya' : 'AI'}</span>
-                <div className={`px-3 py-2 rounded-xl text-xs whitespace-pre-line leading-relaxed ${
-                  m.role === 'user'
-                    ? 'text-white rounded-tr-sm'
-                    : 'text-zinc-200 rounded-tl-sm border-l-2'
+                <span className="text-[10px] text-zinc-500">{m.role === 'user' ? 'You' : 'MatClaw AI'}</span>
+                <div className={`px-3 py-2 rounded-xl text-xs leading-relaxed ${
+                  m.role === 'user' ? 'text-white rounded-tr-sm' : 'text-zinc-200 rounded-tl-sm border-l-2'
                 }`}
                   style={m.role === 'user'
                     ? { background: 'rgba(6,182,212,0.15)', border: '1px solid rgba(6,182,212,0.2)' }
                     : { background: 'rgba(20,30,50,0.8)', border: '1px solid rgba(255,255,255,0.07)', borderLeftColor: '#a855f7' }
                   }
                 >
-                  {m.text}
+                  {m.role === 'ai' ? (
+                    <ReactMarkdown
+                      components={{
+                        p: ({ children }) => <p className="mb-1 last:mb-0">{children}</p>,
+                        strong: ({ children }) => <strong className="text-cyan-300 font-semibold">{children}</strong>,
+                        em: ({ children }) => <em className="text-purple-300">{children}</em>,
+                        code: ({ children }) => <code className="mono text-emerald-300 bg-white/10 px-1 rounded">{children}</code>,
+                      }}
+                    >
+                      {m.text}
+                    </ReactMarkdown>
+                  ) : (
+                    <span>{m.text}</span>
+                  )}
                 </div>
+                {/* Plot image inline */}
+                {m.plotUrl && (
+                  <motion.img
+                    initial={{ opacity: 0, scale: 0.95 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    src={m.plotUrl}
+                    alt="MATLAB plot"
+                    className="mt-2 rounded-xl max-w-full"
+                    style={{ border: '1px solid rgba(6,182,212,0.2)', maxHeight: 220 }}
+                  />
+                )}
               </div>
             </motion.div>
           ))}
@@ -192,7 +271,7 @@ function ConversationalLab() {
         <div className="flex gap-2 items-center">
           <input
             className="chat-input flex-1 text-xs px-3 py-2"
-            placeholder="Type your command or question..."
+            placeholder="e.g. analyze signal wave_test · review pid_eval.m · audit workspace"
             value={input}
             onChange={e => setInput(e.target.value)}
             onKeyDown={e => e.key === 'Enter' && send()}
