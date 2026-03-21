@@ -16,17 +16,21 @@ const STEPS = [
   { label: 'Execute', sub: 'Controlling MATLAB kernel' },
 ]
 
+// active: -1 = idle, 0/1/2 = active step, 3 = all done
 function AgentStepper({ active }: { active: number }) {
+  const idle = active === -1
+  const allDone = active === 3
+
   return (
     <div className="space-y-1">
       {STEPS.map((s, i) => {
-        const done = i < active
-        const cur  = i === active
+        const done = allDone || i < active
+        const cur  = !idle && !allDone && i === active
         return (
           <motion.div
             key={s.label}
             className={`flex items-start gap-3 px-3 py-2.5 rounded-lg transition-all ${cur ? 'bg-white/5' : ''}`}
-            animate={{ opacity: i > active ? 0.45 : 1 }}
+            animate={{ opacity: idle ? 0.35 : i > active && !allDone ? 0.45 : 1 }}
           >
             {/* dot / check */}
             <div className="mt-0.5 flex-shrink-0">
@@ -39,14 +43,19 @@ function AgentStepper({ active }: { active: number }) {
                   <span className="absolute inset-0 rounded-full bg-emerald-400/30 pulse-ring" />
                 </div>
               ) : (
-                <div className="w-4 h-4 rounded-full border-2 border-zinc-600" />
+                <div className="w-4 h-4 rounded-full border-2 border-zinc-700" />
               )}
             </div>
             <div>
-              <div className={`text-sm font-medium ${cur ? 'text-white' : done ? 'text-emerald-400' : 'text-zinc-500'}`}>
+              <div className={`text-sm font-medium ${
+                idle ? 'text-zinc-600' :
+                cur  ? 'text-white' :
+                done ? 'text-emerald-400' :
+                       'text-zinc-500'
+              }`}>
                 {s.label}
               </div>
-              <div className="text-[11px] text-zinc-500 mt-0.5">{s.sub}</div>
+              <div className="text-[11px] text-zinc-600 mt-0.5">{s.sub}</div>
             </div>
             {cur && (
               <span className="ml-auto">
@@ -216,12 +225,19 @@ function FileDoctorCard({ data }: { data: FileDoctorData }) {
 }
 
 // ─── Chat ───────────────────────────────────────────────────────────────────
-function ConversationalLab() {
+type LabProps = {
+  onAgentStart: () => void
+  onAgentStep: (s: number) => void
+  onAgentDone: () => void
+}
+
+function ConversationalLab({ onAgentStart, onAgentStep, onAgentDone }: LabProps) {
   const [msgs, setMsgs] = useState<Msg[]>(chatHistory)
   const [input, setInput] = useState('')
   const [typing, setTyping] = useState(false)
   const [apiOnline, setApiOnline] = useState(false)
   const endRef = useRef<HTMLDivElement>(null)
+  const stepTimers = useRef<ReturnType<typeof setTimeout>[]>([])
 
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth' }) }, [msgs, typing])
 
@@ -232,17 +248,35 @@ function ConversationalLab() {
 
   const ts = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 
+  // Kick off Research→Plan→Execute progression tied to a real in-flight request
+  const startStepProgression = () => {
+    // Clear any leftover timers from a previous run
+    stepTimers.current.forEach(clearTimeout)
+    stepTimers.current = []
+    onAgentStart()                                              // → Research (step 0)
+    stepTimers.current.push(setTimeout(() => onAgentStep(1), 1400))  // → Plan
+    stepTimers.current.push(setTimeout(() => onAgentStep(2), 2800))  // → Execute
+  }
+
+  const finishStepProgression = () => {
+    stepTimers.current.forEach(clearTimeout)
+    stepTimers.current = []
+    onAgentDone()
+  }
+
   const send = async () => {
-    if (!input.trim()) return
+    if (!input.trim() || typing) return
     const text = input.trim()
     setMsgs(m => [...m, { role: 'user', text, ts: ts() }])
     setInput('')
     setTyping(true)
+    startStepProgression()
 
     if (!apiOnline) {
       // fallback mock
       setTimeout(() => {
         setTyping(false)
+        finishStepProgression()
         setMsgs(m => [...m, {
           role: 'ai',
           text: '⚙️ Processing with NVIDIA Nemotron...\n✅ RPI loop complete. Research → Plan → Execute ran in 1.2s.\n\n⚠️ API offline — start the FastAPI server to get live results.',
@@ -260,6 +294,7 @@ function ConversationalLab() {
       })
       const data = await res.json()
       setTyping(false)
+      finishStepProgression()
 
       const plotUrl = data.plot_url ? `${API}${data.plot_url}` : undefined
       const icon = data.success ? '✅' : '❌'
@@ -280,6 +315,7 @@ function ConversationalLab() {
       }])
     } catch (err) {
       setTyping(false)
+      finishStepProgression()
       setMsgs(m => [...m, { role: 'ai', text: `❌ API error: ${err}`, ts: ts() }])
     }
   }
@@ -468,13 +504,18 @@ function AgentVisualizer() {
 
 // ─── Main Page ───────────────────────────────────────────────────────────────
 export default function ControlPlane() {
-  const [activeStep, setActiveStep] = useState(0)
+  // -1 = idle (all grey), 0/1/2 = active step, 3 = all done
+  const [agentStep, setAgentStep] = useState(-1)
   const [skillList, setSkillList] = useState(skills)
 
-  useEffect(() => {
-    const t = setInterval(() => setActiveStep(s => (s + 1) % 3), 3000)
-    return () => clearInterval(t)
-  }, [])
+  // Called by ConversationalLab when a request starts / progresses / finishes
+  const handleAgentStart = () => setAgentStep(0)
+  const handleAgentStep  = (s: number) => setAgentStep(s)
+  const handleAgentDone  = () => {
+    setAgentStep(3)
+    // Show "all done" briefly then go idle
+    setTimeout(() => setAgentStep(-1), 2500)
+  }
 
   const toggleSkill = (i: number) =>
     setSkillList(sl => sl.map((s, j) => j === i ? { ...s, active: !s.active } : s))
@@ -487,7 +528,7 @@ export default function ControlPlane() {
         {/* Agent Activity */}
         <div className="glass p-3 flex-shrink-0">
           <div className="text-xs font-semibold text-zinc-300 mb-3 uppercase tracking-wider">Agent Activity</div>
-          <AgentStepper active={activeStep} />
+          <AgentStepper active={agentStep} />
         </div>
 
         {/* Skills */}
@@ -523,7 +564,11 @@ export default function ControlPlane() {
             <button className="text-zinc-500 hover:text-zinc-300"><MoreHorizontal size={15} /></button>
           </div>
           <div className="flex-1 flex flex-col" style={{ minHeight: 0 }}>
-            <ConversationalLab />
+            <ConversationalLab
+              onAgentStart={handleAgentStart}
+              onAgentStep={handleAgentStep}
+              onAgentDone={handleAgentDone}
+            />
           </div>
         </div>
       </div>
