@@ -108,7 +108,15 @@ def resolve_skill(text: str, known_skills: list[str] | None = None) -> tuple[str
         elif wclean.endswith(".m"):
             p = Path(wclean)
             if not p.is_absolute():
-                p = Path.cwd() / p
+                cwd = Path.cwd()
+                # Search common project layouts: matlab/, scripts/, then root
+                for subdir in ("matlab", "scripts", ""):
+                    candidate = cwd / subdir / wclean if subdir else cwd / wclean
+                    if candidate.is_file():
+                        p = candidate
+                        break
+                else:
+                    p = cwd / wclean  # doesn't exist yet — default to cwd root
             kwargs["file_path"] = str(p)
 
         # signal name for signal_analyzer

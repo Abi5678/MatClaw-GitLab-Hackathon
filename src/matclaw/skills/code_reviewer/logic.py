@@ -56,10 +56,14 @@ def research(matlab_bridge: MatlabBridge, **kwargs) -> dict[str, Any]:
         result["error"] = "file_path is required"
         return result
 
-    path = Path(file_path)
-    if not path.is_file():
-        result["error"] = f"File not found: {file_path}"
+    from src.matclaw.security.file_access import guard_file_access
+    decision = guard_file_access(file_path)
+    if not decision.allow:
+        result["error"] = f"File not found: {decision.reason}"
         return result
+
+    path = decision.resolved_path
+    result["file_path"] = str(path)
 
     try:
         result["source_code"] = path.read_text(errors="replace")
