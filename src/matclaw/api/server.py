@@ -24,6 +24,7 @@ from pydantic import BaseModel
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 
+from src.matclaw.api.nl_router import resolve_skill  # noqa: E402
 from src.matclaw.config.base_config import MatClawSettings  # noqa: E402
 from src.matclaw.matlab.matlab_bridge import MatlabBridge  # noqa: E402
 from src.matclaw.skills import list_skills, load_skill_logic  # noqa: E402
@@ -64,106 +65,16 @@ def get_bridge() -> MatlabBridge:
 
 
 # ── NL router ─────────────────────────────────────────────────────────────────
-# Ordered by specificity — longer/more-specific phrases first
-NL_MAP = [
-    # report generator (must be before "report" → gitlab)
-    ("generate report",     "report_generator"),
-    ("create report",       "report_generator"),
-    ("write report",        "report_generator"),
-    # signal analyzer
-    ("analyze signal",      "signal_analyzer"),
-    ("run fft",             "signal_analyzer"),
-    ("fft",                 "signal_analyzer"),
-    ("frequency analysis",  "signal_analyzer"),
-    ("spectrum",            "signal_analyzer"),
-    # pid optimizer
-    ("pid optimizer",       "pid_optimizer"),
-    ("tune pid",            "pid_optimizer"),
-    ("pid",                 "pid_optimizer"),
-    ("tune gains",          "pid_optimizer"),
-    ("optimize gains",      "pid_optimizer"),
-    # workspace auditor
-    ("audit workspace",     "workspace_auditor"),
-    ("audit",               "workspace_auditor"),
-    ("workspace",           "workspace_auditor"),
-    ("list vars",           "workspace_auditor"),
-    ("list variables",      "workspace_auditor"),
-    # code reviewer
-    ("review code",         "code_reviewer"),
-    ("review",              "code_reviewer"),
-    ("check code",          "code_reviewer"),
-    ("lint",                "code_reviewer"),
-    ("analyze file",        "code_reviewer"),
-    # simulink
-    ("run simulink",        "simulink_runner"),
-    ("simulink",            "simulink_runner"),
-    ("simulate",            "simulink_runner"),
-    # gitlab reporter (generic "report" goes last)
-    ("file issue",          "gitlab_reporter"),
-    ("create issue",        "gitlab_reporter"),
-    ("report bug",          "gitlab_reporter"),
-    ("gitlab issue",        "gitlab_reporter"),
-]
-
+# Delegated to nl_router module (zero-dep, importable in tests without FastAPI)
 
 def _resolve_skill(text: str) -> tuple[str, dict]:
     """Return (skill_name, kwargs) from natural language text."""
-    lower = text.lower()
-    skill = None
-
-    # Match longest/most-specific phrase first
-    for kw, s in NL_MAP:
-        if kw in lower:
-            skill = s
-            break
-
-    if skill is None:
-        # user typed the skill name directly (e.g. "signal_analyzer")
-        for s in list_skills():
-            if s in lower or s.replace("_", " ") in lower:
-                skill = s
-                break
-
-    if skill is None:
-        skill = "workspace_auditor"  # safe default
-
-    # ── extract kwargs from text ──────────────────────────────────────────
-    kwargs: dict[str, Any] = {}
-    words = text.split()
-
-    for i, w in enumerate(words):
-        prev = words[i - 1].lower() if i > 0 else ""
-
-        # .m / .slx file — resolve to absolute path
-        if w.endswith(".slx") or w.endswith(".mdl"):
-            stem = Path(w).stem
-            kwargs["model_name"] = stem  # simulink_runner takes name without extension
-        elif w.endswith(".m"):
-            p = Path(w)
-            if not p.is_absolute():
-                p = ROOT / p
-            kwargs["file_path"] = str(p)
-
-        # signal name for signal_analyzer
-        if skill == "signal_analyzer" and prev in ("signal", "analyze", "fft", "spectrum", "of"):
-            kwargs.setdefault("signal_name", w)
-
-        # model name for simulink_runner (word after "model" or "run", not "simulink" itself)
-        if skill == "simulink_runner" and prev in ("model", "run") and w.lower() != "simulink":
-            kwargs.setdefault("model_name", w)
-
-        # sampling frequency
-        if w.isdigit() and int(w) in (100, 200, 250, 500, 1000, 2000, 4000, 8000, 44100):
-            kwargs.setdefault("fs", int(w))
-
-        # PID gains from "Kp=2.0 Ki=0.5 Kd=0.1"
-        for gain in ("Kp", "Ki", "Kd"):
-            if w.lower().startswith(gain.lower() + "="):
-                try:
-                    kwargs[gain] = float(w.split("=", 1)[1])
-                except ValueError:
-                    pass
-
+    skill, kwargs = resolve_skill(text, known_skills=list_skills())
+    # Re-resolve .m file paths relative to repo ROOT (server knows ROOT, router doesn't)
+    if "file_path" in kwargs:
+        p = Path(kwargs["file_path"])
+        if not p.is_absolute():
+            kwargs["file_path"] = str(ROOT / p)
     return skill, kwargs
 
 

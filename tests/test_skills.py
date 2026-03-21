@@ -176,22 +176,24 @@ def test_file_debug_fix_issue_format():
 
 
 # ---------------------------------------------------------------------------
-# MCP server NL mapping
+# NL router (zero-dependency module — no FastAPI/MATLAB/MCP needed)
 # ---------------------------------------------------------------------------
 
 def test_nl_to_skill_signal():
-    from src.matclaw.mcp.server import NL_TO_SKILL
-    assert NL_TO_SKILL.get("analyze signal") == "signal_analyzer"
-    assert NL_TO_SKILL.get("run fft") == "signal_analyzer"
+    from src.matclaw.api.nl_router import resolve_skill
+    assert resolve_skill("analyze signal")[0] == "signal_analyzer"
+    assert resolve_skill("run fft")[0] == "signal_analyzer"
+    assert resolve_skill("fft of wave_test")[0] == "signal_analyzer"
 
 
 def test_nl_to_skill_code_reviewer():
-    from src.matclaw.mcp.server import NL_TO_SKILL
-    assert NL_TO_SKILL.get("review code") == "code_reviewer"
-    assert NL_TO_SKILL.get("lint") == "code_reviewer"
+    from src.matclaw.api.nl_router import resolve_skill
+    assert resolve_skill("review code")[0] == "code_reviewer"
+    assert resolve_skill("lint my file")[0] == "code_reviewer"
+    assert resolve_skill("check code quality")[0] == "code_reviewer"
 
 
 def test_nl_to_skill_gitlab():
-    from src.matclaw.mcp.server import NL_TO_SKILL
-    assert NL_TO_SKILL.get("file issue") == "gitlab_reporter"
-    assert NL_TO_SKILL.get("report bug") == "gitlab_reporter"
+    from src.matclaw.api.nl_router import resolve_skill
+    assert resolve_skill("file issue with login button")[0] == "gitlab_reporter"
+    assert resolve_skill("report bug in the sim")[0] == "gitlab_reporter"
