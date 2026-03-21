@@ -197,3 +197,30 @@ def test_nl_to_skill_gitlab():
     from src.matclaw.api.nl_router import resolve_skill
     assert resolve_skill("file issue with login button")[0] == "gitlab_reporter"
     assert resolve_skill("report bug in the sim")[0] == "gitlab_reporter"
+
+
+# ---------------------------------------------------------------------------
+# File Doctor skill
+# ---------------------------------------------------------------------------
+
+def test_file_doctor_skill_discovery():
+    from src.matclaw.skills import list_skills
+    assert "file_doctor" in list_skills(), "file_doctor must appear in list_skills()"
+
+
+def test_file_doctor_plan_parses_constraint():
+    from src.matclaw.skills.file_doctor.logic import plan
+    p = plan({}, constraint_text="keep the output under 100")
+    assert p["constraint"] == 100.0, f"Expected 100.0, got {p['constraint']}"
+    p2 = plan({}, constraint_text="output must stay under 25.5")
+    assert p2["constraint"] == 25.5
+
+
+def test_file_doctor_nl_routing():
+    from src.matclaw.api.nl_router import resolve_skill
+    skill, kwargs = resolve_skill(
+        "this script is crashing, fix test_control.m, output under 50"
+    )
+    assert skill == "file_doctor", f"Expected file_doctor, got {skill}"
+    assert kwargs.get("constraint") == 50.0, f"Expected 50.0, got {kwargs.get('constraint')}"
+    assert "file_path" in kwargs, "file_path must be extracted from text"

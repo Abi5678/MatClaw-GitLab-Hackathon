@@ -199,6 +199,39 @@ def run_skill(req: RunRequest):
             if data.get("error_log"):
                 msg += f"\n⚠️ {data['error_log'][:200]}"
 
+        elif skill_name == "file_doctor":
+            bugs = data.get("bugs_found", [])
+            final_out = data.get("final_output")
+            constraint = data.get("constraint")
+            iters = data.get("iterations", 0)
+            applied = data.get("applied_to_source", False)
+
+            if bugs:
+                msg += "\n\n**Bugs found:**\n" + "\n".join(f"- {b}" for b in bugs[:5])
+
+            # Compact before/after diff — show first 3 changed lines
+            orig_lines = (data.get("original_code") or "").splitlines()
+            fixed_lines = (data.get("fixed_code") or "").splitlines()
+            diff_lines = [
+                f"- {o}\n+ {f}"
+                for o, f in zip(orig_lines, fixed_lines)
+                if o != f
+            ][:3]
+            if diff_lines:
+                msg += "\n\n**Key changes:**\n```diff\n" + "\n".join(diff_lines) + "\n```"
+
+            if final_out is not None:
+                badge = "✅" if data.get("constraint_met") else "❌"
+                c = f" (constraint: < {constraint})" if constraint is not None else ""
+                msg += f"\n\n**Final output:** `{final_out:.4g}`{c} {badge}"
+
+            if iters > 0:
+                msg += f"\n\n**Kp reductions:** {iters} iteration(s) to meet constraint."
+
+            if applied:
+                fp = data.get("file_path", "")
+                msg += f"\n\n_Fix written to source. Backup: `{fp}.bak`_"
+
         return RunResponse(
             success=result.success,
             skill=skill_name,

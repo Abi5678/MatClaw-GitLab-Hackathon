@@ -106,7 +106,114 @@ function TelemetryBar() {
 // ─── API base URL ────────────────────────────────────────────────────────────
 const API = 'http://localhost:8000'
 
-type Msg = { role: string; text: string; ts: string; plotUrl?: string }
+type FileDoctorData = {
+  bugs_found?: string[]
+  original_code?: string
+  fixed_code?: string
+  final_output?: number
+  constraint?: number
+  constraint_met?: boolean
+  iterations?: number
+  applied_to_source?: boolean
+}
+
+type Msg = {
+  role: string
+  text: string
+  ts: string
+  plotUrl?: string
+  skill?: string
+  skillData?: FileDoctorData | Record<string, unknown>
+}
+
+// ─── File Doctor Card ────────────────────────────────────────────────────────
+function buildDiff(original: string, fixed: string): string {
+  const o = original.split('\n')
+  const f = fixed.split('\n')
+  const lines: string[] = []
+  const maxLen = Math.max(o.length, f.length)
+  for (let i = 0; i < maxLen && lines.length < 20; i++) {
+    const ol = o[i] ?? ''
+    const fl = f[i] ?? ''
+    if (ol !== fl) {
+      if (ol) lines.push(`- ${ol}`)
+      if (fl) lines.push(`+ ${fl}`)
+    }
+  }
+  return lines.join('\n') || '(no textual diff)'
+}
+
+function FileDoctorCard({ data }: { data: FileDoctorData }) {
+  const [bugsOpen, setBugsOpen] = useState(false)
+  const [diffOpen, setDiffOpen] = useState(false)
+  const met = data.constraint_met
+  const hasConstraint = data.constraint !== undefined && data.final_output !== undefined
+
+  return (
+    <div className="mt-2 space-y-1.5 text-xs">
+      {/* Output constraint badge */}
+      {hasConstraint && (
+        <div
+          className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg font-mono font-semibold"
+          style={{
+            background: met ? 'rgba(16,185,129,0.12)' : 'rgba(239,68,68,0.12)',
+            border: `1px solid ${met ? '#10b98144' : '#ef444444'}`,
+            color: met ? '#10b981' : '#ef4444',
+          }}
+        >
+          <span>Output: {data.final_output?.toFixed(2)} {met ? '✅' : '❌'}</span>
+          <span className="text-zinc-400 font-normal">(constraint: &lt; {data.constraint})</span>
+          {data.iterations != null && data.iterations > 0 && (
+            <span className="ml-auto text-zinc-400 font-normal">{data.iterations} Kp reduction(s)</span>
+          )}
+        </div>
+      )}
+
+      {/* Bugs collapsible */}
+      {data.bugs_found && data.bugs_found.length > 0 && (
+        <div>
+          <button
+            onClick={() => setBugsOpen(o => !o)}
+            className="flex items-center gap-1 text-zinc-400 hover:text-zinc-200 transition-colors"
+          >
+            <span>{bugsOpen ? '▼' : '▶'}</span>
+            <span>Bugs found ({data.bugs_found.length})</span>
+          </button>
+          {bugsOpen && (
+            <ul className="mt-1 ml-4 space-y-0.5 text-zinc-300">
+              {data.bugs_found.map((b, i) => (
+                <li key={i} className="leading-snug">• {b}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {/* Before/after diff collapsible */}
+      {data.fixed_code && data.original_code && (
+        <div>
+          <button
+            onClick={() => setDiffOpen(o => !o)}
+            className="flex items-center gap-1 text-zinc-400 hover:text-zinc-200 transition-colors"
+          >
+            <span>{diffOpen ? '▼' : '▶'}</span>
+            <span>View fix diff</span>
+          </button>
+          {diffOpen && (
+            <pre
+              className="mt-1 p-2 rounded-lg text-[10px] overflow-x-auto leading-relaxed"
+              style={{ background: 'rgba(0,0,0,0.5)', border: '1px solid rgba(255,255,255,0.07)' }}
+            >
+              <code style={{ whiteSpace: 'pre' }}>
+                {buildDiff(data.original_code, data.fixed_code)}
+              </code>
+            </pre>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
 
 // ─── Chat ───────────────────────────────────────────────────────────────────
 function ConversationalLab() {
@@ -163,7 +270,14 @@ function ConversationalLab() {
         responseText += `\n\n⚠️ ${data.error}`
       }
 
-      setMsgs(m => [...m, { role: 'ai', text: responseText, ts: ts(), plotUrl }])
+      setMsgs(m => [...m, {
+        role: 'ai',
+        text: responseText,
+        ts: ts(),
+        plotUrl,
+        skill: data.skill,
+        skillData: data.data ?? {},
+      }])
     } catch (err) {
       setTyping(false)
       setMsgs(m => [...m, { role: 'ai', text: `❌ API error: ${err}`, ts: ts() }])
@@ -225,6 +339,10 @@ function ConversationalLab() {
                     <span>{m.text}</span>
                   )}
                 </div>
+                {/* File Doctor interactive card */}
+                {m.role === 'ai' && m.skill === 'file_doctor' && m.skillData && (
+                  <FileDoctorCard data={m.skillData as FileDoctorData} />
+                )}
                 {/* Plot image inline */}
                 {m.plotUrl && (
                   <motion.img

@@ -6,12 +6,20 @@ so it can be imported freely in tests, CI, and from any context.
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
 # Ordered by specificity — longer / more-specific phrases MUST come first
 # so that "generate report" matches before the bare word "report".
 NL_MAP: list[tuple[str, str]] = [
+    # file doctor — self-healing (MUST be before "review", "run", "simulate")
+    ("fix this script",     "file_doctor"),
+    ("fix the math",        "file_doctor"),
+    ("fix and run",         "file_doctor"),
+    ("self heal",           "file_doctor"),
+    ("crashing",            "file_doctor"),
+    ("heal",                "file_doctor"),
     # report generator (must be before "report" → gitlab)
     ("generate report",     "report_generator"),
     ("create report",       "report_generator"),
@@ -91,17 +99,18 @@ def resolve_skill(text: str, known_skills: list[str] | None = None) -> tuple[str
     for i, w in enumerate(words):
         prev = words[i - 1].lower() if i > 0 else ""
 
-        # .m / .slx file — resolve to absolute path
-        if w.endswith(".slx") or w.endswith(".mdl"):
-            kwargs["model_name"] = Path(w).stem
-        elif w.endswith(".m"):
-            p = Path(w)
+        # .m / .slx file — resolve to absolute path (strip trailing punctuation first)
+        wclean = w.rstrip(".,;:!?")
+        if wclean.endswith(".slx") or wclean.endswith(".mdl"):
+            kwargs["model_name"] = Path(wclean).stem
+        elif wclean.endswith(".m"):
+            p = Path(wclean)
             if not p.is_absolute():
                 p = Path.cwd() / p
             kwargs["file_path"] = str(p)
 
         # signal name for signal_analyzer
-        if skill == "signal_analyzer" and prev in ("signal", "analyze", "fft", "spectrum", "of"):
+        if skill == "signal_analyzer" and prev in ("signal", "analyze", "fft", "spectrum", "of"):  # noqa: E501
             kwargs.setdefault("signal_name", w)
 
         # model name for simulink_runner
@@ -119,5 +128,15 @@ def resolve_skill(text: str, known_skills: list[str] | None = None) -> tuple[str
                     kwargs[gain] = float(w.split("=", 1)[1])
                 except ValueError:
                     pass
+
+    # file_doctor: parse numeric constraint ("under 100") + pass full sentence
+    if skill == "file_doctor":
+        cm = re.search(r"under\s+([\d]+(?:\.[\d]+)?)", text, re.IGNORECASE)
+        if cm:
+            try:
+                kwargs["constraint"] = float(cm.group(1))
+            except ValueError:
+                pass
+        kwargs["constraint_text"] = text
 
     return skill, kwargs
