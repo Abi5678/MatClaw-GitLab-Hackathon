@@ -129,6 +129,19 @@ def resolve_skill(text: str, known_skills: list[str] | None = None) -> tuple[str
                 except ValueError:
                     pass
 
+    # If we hit the default (workspace_auditor) but a .m file was mentioned,
+    # route to file_doctor instead — "run X.m" should execute the file,
+    # not audit the workspace.
+    if skill == "workspace_auditor" and kwargs.get("file_path"):
+        skill = "file_doctor"
+        # Decide action based on intent word
+        if re.search(r"\b(run|execute|launch)\b", lower):
+            kwargs["action"] = "run"        # just execute, skip LLM fix
+        elif re.search(r"\b(fix|repair|heal|debug)\b", lower):
+            kwargs["action"] = "fix_and_run"
+        else:
+            kwargs["action"] = "run"        # safe default when file is present
+
     # file_doctor: parse numeric constraint ("under 100") + pass full sentence
     if skill == "file_doctor":
         cm = re.search(r"under\s+([\d]+(?:\.[\d]+)?)", text, re.IGNORECASE)

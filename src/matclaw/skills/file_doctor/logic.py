@@ -112,9 +112,11 @@ def plan(research_data: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
         "file_path": research_data.get("file_path", ""),
         "source_code": research_data.get("source_code", ""),
         "run_error": research_data.get("run_error"),
+        "initial_stdout": research_data.get("initial_stdout"),
         "bridge_ok": research_data.get("bridge_ok", False),
         "constraint": constraint,
         "constraint_text": constraint_text,
+        "action": kwargs.get("action", "fix_and_run"),
         "error": research_data.get("error"),
     }
 
@@ -122,6 +124,36 @@ def plan(research_data: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 # Execute
 # ---------------------------------------------------------------------------
+
+def _run_only(
+    matlab_bridge: MatlabBridge,
+    plan_data: dict[str, Any],
+) -> SkillResult:
+    """Execute-only path — just run the file and return its stdout. No fixing."""
+    file_path = plan_data["file_path"]
+    path = Path(file_path)
+
+    # If research already ran it successfully, return that output directly
+    stdout = plan_data.get("initial_stdout") or ""
+    run_error = plan_data.get("run_error")
+
+    if run_error and not stdout:
+        return SkillResult(
+            success=False,
+            message=f"❌ `{path.name}` crashed:\n```\n{run_error[:500]}\n```",
+            error=run_error,
+            data={"file_path": file_path, "stdout": "", "run_error": run_error},
+        )
+
+    # Truncate very long stdout for readability
+    display = stdout.strip()[:2000] if stdout.strip() else "(no output)"
+    msg = f"▶ Ran `{path.name}`\n\n```\n{display}\n```"
+    return SkillResult(
+        success=True,
+        message=msg,
+        data={"file_path": file_path, "stdout": stdout, "action": "run"},
+    )
+
 
 def execute(  # noqa: C901
     matlab_bridge: MatlabBridge,
@@ -135,6 +167,10 @@ def execute(  # noqa: C901
             message=f"❌ File Doctor: {plan_data['error']}",
             error=plan_data["error"],
         )
+
+    # ── Run-only fast path (no LLM, no fixing) ────────────────────────────
+    if plan_data.get("action") == "run":
+        return _run_only(matlab_bridge, plan_data)
 
     file_path = plan_data["file_path"]
     constraint: float | None = plan_data.get("constraint")
