@@ -19,6 +19,8 @@ NL_MAP: list[tuple[str, str]] = [
     ("fix and run",         "file_doctor"),
     ("self heal",           "file_doctor"),
     ("crashing",            "file_doctor"),
+    ("unstable",            "file_doctor"),
+    ("overshoot",           "file_doctor"),
     ("heal",                "file_doctor"),
     # report generator (must be before "report" → gitlab)
     ("generate report",     "report_generator"),
@@ -142,9 +144,9 @@ def resolve_skill(text: str, known_skills: list[str] | None = None) -> tuple[str
         else:
             kwargs["action"] = "run"        # safe default when file is present
 
-    # file_doctor: parse numeric constraint ("under 100") + pass full sentence
+    # file_doctor: parse numeric constraint ("under 100" or "under 20%") + pass full sentence
     if skill == "file_doctor":
-        cm = re.search(r"under\s+([\d]+(?:\.[\d]+)?)", text, re.IGNORECASE)
+        cm = re.search(r"under\s+([\d]+(?:\.[\d]+)?)\s*%?", text, re.IGNORECASE)
         if cm:
             try:
                 kwargs["constraint"] = float(cm.group(1))
