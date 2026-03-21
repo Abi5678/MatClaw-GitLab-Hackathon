@@ -138,11 +138,11 @@ def _run_only(
     run_error = plan_data.get("run_error")
 
     if run_error and not stdout:
+        hint = f'\n\n_💡 Try: "fix {path.name}" to auto-repair it._'
         return SkillResult(
             success=False,
-            message=f"❌ `{path.name}` crashed:\n```\n{run_error[:500]}\n```",
-            error=run_error,
-            data={"file_path": file_path, "stdout": "", "run_error": run_error},
+            message=f"❌ `{path.name}` crashed:\n```\n{run_error[:500]}\n```{hint}",
+            data={"file_path": file_path, "stdout": "", "run_error": run_error, "action": "run"},
         )
 
     # Truncate very long stdout for readability

@@ -202,15 +202,18 @@ def run_skill(req: RunRequest):
         elif skill_name == "file_doctor":
             # ── Run-only path: just show the script's stdout ──────────────
             if data.get("action") == "run":
-                stdout = (data.get("stdout") or "").strip()
-                if stdout:
-                    lines = stdout.splitlines()
-                    preview = "\n".join(lines[:30])
-                    if len(lines) > 30:
-                        preview += f"\n… ({len(lines) - 30} more lines)"
-                    msg = f"▶ **Ran** `{Path(data.get('file_path', 'script.m')).name}`\n\n```\n{preview}\n```"
+                if data.get("run_error"):
+                    pass  # message already formatted as crash report in _run_only()
                 else:
-                    msg = f"▶ **Ran** `{Path(data.get('file_path', 'script.m')).name}` — no output."
+                    stdout = (data.get("stdout") or "").strip()
+                    if stdout:
+                        lines = stdout.splitlines()
+                        preview = "\n".join(lines[:30])
+                        if len(lines) > 30:
+                            preview += f"\n… ({len(lines) - 30} more lines)"
+                        msg = f"▶ **Ran** `{Path(data.get('file_path', 'script.m')).name}`\n\n```\n{preview}\n```"
+                    else:
+                        msg = f"▶ **Ran** `{Path(data.get('file_path', 'script.m')).name}` — no output."
             else:
                 # ── Fix-and-run path: show bugs, diff, constraint result ──
                 bugs = data.get("bugs_found", [])
