@@ -82,9 +82,9 @@ build:
   stage: build
   before_script:
     - pip install --upgrade pip --quiet
-    - pip install build --quiet
+    - pip install build setuptools wheel --quiet
   script:
-    - python -m build --wheel --no-isolation
+    - python -m build --wheel
   artifacts:
     paths:
       - dist/
