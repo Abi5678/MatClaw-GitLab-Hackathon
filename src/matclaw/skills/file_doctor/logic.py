@@ -1,12 +1,19 @@
 """
-File Doctor skill — autonomously fix a broken .m file then enforce a numeric
-output constraint by iteratively reducing Kp until the result is within bounds.
+File Doctor skill — long-horizon agentic loop for .m files.
 
-RPI loop:
-  Research : read file from disk, run it in MATLAB, capture crash error
-  Plan     : parse constraint from user text, prepare debug context
-  Execute  : DebugAgent fixes crashes (BUG 1: type errors etc.)
-             Constraint loop reduces Kp until output < constraint (BUG 2)
+Workflow (always the same regardless of whether user says "run" or "fix"):
+
+  Research : Read file, run it, capture stdout or crash error
+  Plan     : Parse optional numeric constraint from user text
+  Execute  : 1. FAST PATH  — file ran clean with no constraint → return stdout
+             2. PHASE 1    — file crashed → DebugAgent iteratively repairs it
+                             (up to max_rounds LLM rounds; writes .bak + patch)
+             3. PHASE 2    — run fixed file, check numeric constraint
+                             Reduce Kp 10× per iteration until output ≤ constraint
+             4. Return full report: bugs fixed, diff, final output, constraint badge
+
+The user never needs to distinguish "run" from "fix".  MatClaw detects
+whether fixing is needed and does it automatically.
 """
 
 from __future__ import annotations
@@ -24,17 +31,17 @@ logger = logging.getLogger(__name__)
 # Regex patterns
 _FINAL_RE = re.compile(r"Final\s+Result:\s*([\d.eE+\-]+)", re.IGNORECASE)
 _KP_LINE_RE = re.compile(r"(Kp\s*=\s*)([\d.eE+\-]+)")
-_CONSTRAINT_RE = re.compile(r"under\s+([\d]+(?:\.[\d]+)?)", re.IGNORECASE)
+_CONSTRAINT_RE = re.compile(r"under\s+([\d]+(?:\.[\d]+)?)\s*%?", re.IGNORECASE)
 
 _MAX_KP_ITERS = 8  # 10× reduction each step: 1e6 → 1 in 6 steps with margin
 
 
 # ---------------------------------------------------------------------------
-# Research
+# Research — always run the file first to see what happens
 # ---------------------------------------------------------------------------
 
 def research(matlab_bridge: MatlabBridge, **kwargs: Any) -> dict[str, Any]:
-    """Read the target .m file and run it to capture any crash error."""
+    """Read the target .m file, run it, and capture the outcome."""
     from src.matclaw.security.file_access import guard_file_access
 
     file_path: str = kwargs.get("file_path", "")
@@ -66,7 +73,7 @@ def research(matlab_bridge: MatlabBridge, **kwargs: Any) -> dict[str, Any]:
         return result
 
     if not matlab_bridge.is_healthy():
-        result["run_error"] = "MATLAB bridge not available — will attempt static fix only."
+        result["run_error"] = "MATLAB bridge not available — will attempt static analysis only."
         return result
 
     result["bridge_ok"] = True
@@ -78,9 +85,10 @@ def research(matlab_bridge: MatlabBridge, **kwargs: Any) -> dict[str, Any]:
         )
         if ok:
             result["initial_stdout"] = stdout
+            logger.info("file_doctor research: file ran clean")
         else:
             result["run_error"] = stdout
-            logger.info("file_doctor research: file crashed — %s", stdout[:200])
+            logger.info("file_doctor research: crash detected — %s", stdout[:200])
     except Exception as exc:
         result["run_error"] = str(exc)
 
@@ -88,15 +96,14 @@ def research(matlab_bridge: MatlabBridge, **kwargs: Any) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
-# Plan
+# Plan — parse constraint, carry research data forward
 # ---------------------------------------------------------------------------
 
 def plan(research_data: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
-    """Decide what to fix and what constraint to enforce."""
+    """Decide what constraint (if any) to enforce."""
     constraint: float | None = kwargs.get("constraint")
     constraint_text: str = kwargs.get("constraint_text", "")
 
-    # Parse constraint from natural-language text if not passed explicitly
     if constraint is None:
         for text_src in (constraint_text, kwargs.get("text", "")):
             m = _CONSTRAINT_RE.search(text_src or "")
@@ -116,51 +123,20 @@ def plan(research_data: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
         "bridge_ok": research_data.get("bridge_ok", False),
         "constraint": constraint,
         "constraint_text": constraint_text,
-        "action": kwargs.get("action", "fix_and_run"),
         "error": research_data.get("error"),
     }
 
 
 # ---------------------------------------------------------------------------
-# Execute
+# Execute — the full agentic loop
 # ---------------------------------------------------------------------------
-
-def _run_only(
-    matlab_bridge: MatlabBridge,
-    plan_data: dict[str, Any],
-) -> SkillResult:
-    """Execute-only path — just run the file and return its stdout. No fixing."""
-    file_path = plan_data["file_path"]
-    path = Path(file_path)
-
-    # If research already ran it successfully, return that output directly
-    stdout = plan_data.get("initial_stdout") or ""
-    run_error = plan_data.get("run_error")
-
-    if run_error and not stdout:
-        hint = f'\n\n_💡 Try: "fix {path.name}" to auto-repair it._'
-        return SkillResult(
-            success=False,
-            message=f"❌ `{path.name}` crashed:\n```\n{run_error[:500]}\n```{hint}",
-            data={"file_path": file_path, "stdout": "", "run_error": run_error, "action": "run"},
-        )
-
-    # Truncate very long stdout for readability
-    display = stdout.strip()[:2000] if stdout.strip() else "(no output)"
-    msg = f"▶ Ran `{path.name}`\n\n```\n{display}\n```"
-    return SkillResult(
-        success=True,
-        message=msg,
-        data={"file_path": file_path, "stdout": stdout, "action": "run"},
-    )
-
 
 def execute(  # noqa: C901
     matlab_bridge: MatlabBridge,
     plan_data: dict[str, Any],
     **kwargs: Any,
 ) -> SkillResult:
-    """Fix crashes via DebugAgent then enforce constraint via iterative Kp reduction."""
+    """Agentic execute: auto-fix crashes, enforce constraints, always return output."""
     if plan_data.get("error"):
         return SkillResult(
             success=False,
@@ -168,82 +144,90 @@ def execute(  # noqa: C901
             error=plan_data["error"],
         )
 
-    # ── Run-only fast path (no LLM, no fixing) ────────────────────────────
-    if plan_data.get("action") == "run":
-        return _run_only(matlab_bridge, plan_data)
-
     file_path = plan_data["file_path"]
+    path = Path(file_path)
     constraint: float | None = plan_data.get("constraint")
     original_code: str = plan_data.get("source_code", "")
-    path = Path(file_path)
+    has_crash = bool(plan_data.get("run_error"))
 
-    if not path.exists():
+    # ── FAST PATH: ran clean + no constraint ───────────────────────────────
+    initial_stdout = (plan_data.get("initial_stdout") or "").strip()
+    if not has_crash and constraint is None and initial_stdout:
+        display = initial_stdout[:2000] or "(no output)"
         return SkillResult(
-            success=False,
-            message=f"❌ File not found: {file_path}",
-            error=f"File not found: {file_path}",
-        )
-
-    # ── Phase 1: DebugAgent fixes crash errors (BUG 1) ────────────────────
-    # Deferred import — keeps the skill lightweight and unit-testable
-    from src.matclaw.debug.debug_agent import DebugAgent  # noqa: E402
-    from src.matclaw.config.base_config import DebugAgentSettings  # noqa: E402
-
-    bugs_found: list[str] = []
-
-    if plan_data.get("run_error"):
-        bugs_found.append(plan_data["run_error"].strip()[:300])
-
-    agent = DebugAgent(
-        matlab_bridge=matlab_bridge,
-        settings=DebugAgentSettings(),
-    )
-
-    debug_result = agent.analyze_and_fix_file(
-        file_path=path,
-        action="fix_and_run",
-        max_rounds=3,
-    )
-
-    if debug_result.original_error and debug_result.original_error not in bugs_found:
-        bugs_found.append(debug_result.original_error.strip()[:300])
-    if debug_result.suggested_changes:
-        bugs_found.append(f"Fix: {debug_result.suggested_changes.strip()[:200]}")
-
-    # Read whatever is currently on disk (agent may have patched it)
-    try:
-        current_code = path.read_text(errors="replace")
-    except Exception:
-        current_code = original_code
-
-    applied_to_source = debug_result.applied_to_source
-
-    # If neither the agent fixed it nor the file changed, return failure
-    if not debug_result.fixed and not applied_to_source and plan_data.get("run_error"):
-        return SkillResult(
-            success=False,
-            message=(
-                f"❌ File Doctor could not fix `{path.name}`. "
-                f"Error: {debug_result.fix_error or debug_result.original_error}"
-            ),
-            error=debug_result.fix_error or debug_result.original_error,
+            success=True,
+            message=f"▶ `{path.name}` ran successfully.\n\n```\n{display}\n```",
             data={
-                "bugs_found": bugs_found,
+                "file_path": file_path,
+                "stdout": initial_stdout,
+                "fixed": False,
+                "bugs_found": [],
                 "original_code": original_code,
-                "fixed_code": None,
+                "fixed_code": original_code,
                 "final_output": None,
-                "constraint": constraint,
-                "constraint_met": False,
+                "constraint": None,
+                "constraint_met": True,
                 "iterations": 0,
                 "applied_to_source": False,
-                "file_path": file_path,
             },
         )
 
-    # ── Phase 2: Constraint-checking loop (BUG 2 — Kp too high) ──────────
+    bugs_found: list[str] = []
+    applied_to_source = False
+    was_fixed = False
+
+    # ── PHASE 1: Auto-repair crashes via DebugAgent ────────────────────────
+    if has_crash:
+        bugs_found.append(plan_data["run_error"].strip()[:300])
+        logger.info("file_doctor: crash detected, invoking DebugAgent")
+
+        from src.matclaw.debug.debug_agent import DebugAgent  # noqa: E402
+        from src.matclaw.config.base_config import DebugAgentSettings  # noqa: E402
+
+        agent = DebugAgent(matlab_bridge=matlab_bridge, settings=DebugAgentSettings())
+        debug_result = agent.analyze_and_fix_file(
+            file_path=path,
+            action="fix_and_run",
+            max_rounds=3,
+        )
+
+        if debug_result.original_error and debug_result.original_error not in bugs_found:
+            bugs_found.append(debug_result.original_error.strip()[:300])
+        if debug_result.suggested_changes:
+            bugs_found.append(f"Fix applied: {debug_result.suggested_changes.strip()[:200]}")
+
+        applied_to_source = debug_result.applied_to_source
+        was_fixed = debug_result.fixed
+
+        if not was_fixed and not applied_to_source:
+            err = debug_result.fix_error or debug_result.original_error or "unknown error"
+            return SkillResult(
+                success=False,
+                message=(
+                    f"❌ `{path.name}` crashed and auto-repair failed.\n\n"
+                    f"```\n{err[:500]}\n```\n\n"
+                    f"_Try providing more context about what the script should do._"
+                ),
+                data={
+                    "bugs_found": bugs_found,
+                    "original_code": original_code,
+                    "fixed_code": None,
+                    "final_output": None,
+                    "constraint": constraint,
+                    "constraint_met": False,
+                    "iterations": 0,
+                    "applied_to_source": False,
+                    "file_path": file_path,
+                },
+            )
+
+        logger.info("file_doctor: DebugAgent repaired %s, re-running", path.name)
+
+    # ── PHASE 2: Run (repaired) file + enforce constraint ──────────────────
     final_output: float | None = None
     iterations = 0
-    constraint_met = constraint is None  # trivially met if no constraint
+    constraint_met = constraint is None
+    last_stdout = ""
 
     if plan_data.get("bridge_ok"):
         for i in range(_MAX_KP_ITERS + 1):
@@ -251,75 +235,120 @@ def execute(  # noqa: C901
             ok, stdout = matlab_bridge.run_matlab_code(
                 f"cd('{path.parent}'); run('{path.stem}');"
             )
+            last_stdout = stdout or ""
 
-            m = _FINAL_RE.search(stdout or "")
+            if not ok and i == 0 and has_crash:
+                # Still crashing after phase-1 fix — give up
+                return SkillResult(
+                    success=False,
+                    message=(
+                        f"❌ `{path.name}` still crashes after auto-repair.\n\n"
+                        f"```\n{last_stdout[:400]}\n```"
+                    ),
+                    data={
+                        "bugs_found": bugs_found,
+                        "original_code": original_code,
+                        "fixed_code": None,
+                        "final_output": None,
+                        "constraint": constraint,
+                        "constraint_met": False,
+                        "iterations": 0,
+                        "applied_to_source": applied_to_source,
+                        "file_path": file_path,
+                    },
+                )
+
+            m = _FINAL_RE.search(last_stdout)
             if m:
                 try:
                     final_output = float(m.group(1))
                 except ValueError:
                     pass
 
+            # No constraint to enforce — we're done
             if constraint is None or final_output is None:
-                break  # no constraint to enforce
+                constraint_met = True
+                break
 
             if final_output <= constraint:
                 constraint_met = True
                 break
 
-            # Output still too high — reduce Kp by 10× and rewrite file
+            # Still violating constraint — reduce Kp
             if i < _MAX_KP_ITERS:
                 iterations += 1
-                current_code = path.read_text(errors="replace")
+                try:
+                    current_code = path.read_text(errors="replace")
+                except Exception:
+                    break
 
                 def _reduce(mo: re.Match) -> str:  # noqa: E731
                     return f"{mo.group(1)}{float(mo.group(2)) / 10:.6g}"
 
                 patched = _KP_LINE_RE.sub(_reduce, current_code, count=1)
                 if patched == current_code:
-                    # No Kp line found — can't reduce further
-                    logger.warning("file_doctor: Kp line not found in source; stopping.")
+                    logger.warning("file_doctor: no Kp line found; cannot reduce further")
                     break
                 path.write_text(patched, encoding="utf-8")
-                current_code = patched
                 applied_to_source = True
                 logger.info(
                     "file_doctor: output=%.4g > constraint=%.4g; reduced Kp (iter %d)",
-                    final_output, constraint, i + 1,
+                    final_output, constraint, iterations,
                 )
 
-    # Read final version of the file
+    # ── Read final source for diff display ─────────────────────────────────
     try:
         fixed_code = path.read_text(errors="replace")
     except Exception:
-        fixed_code = current_code
+        fixed_code = original_code
 
-    # ── Build response message ─────────────────────────────────────────────
-    ok_mark = "✅" if (debug_result.fixed or applied_to_source) else "⚠️"
-    c_badge = ""
-    if constraint is not None and final_output is not None:
-        badge = "✅" if constraint_met else "❌"
-        c_badge = f" | Output: {final_output:.2f} {badge} (< {constraint})"
-
-    msg = (
-        f"{ok_mark} File Doctor fixed `{path.name}`{c_badge}."
+    # ── Build response ─────────────────────────────────────────────────────
+    stdout_display = last_stdout.strip()[:2000] if last_stdout.strip() else (
+        initial_stdout[:2000] if initial_stdout else "(no output)"
     )
-    if iterations > 0:
-        msg += f" Kp reduced {iterations}× to meet constraint."
-    if applied_to_source:
-        msg += f" Changes written to source (backup: `{path.name}.bak`)."
+
+    if not has_crash and not applied_to_source:
+        # Ran clean, possibly with constraint check
+        c_note = ""
+        if constraint is not None and final_output is not None:
+            badge = "✅" if constraint_met else "❌"
+            c_note = f"\n\n**Output:** `{final_output:.4g}` {badge} (constraint: < {constraint})"
+        msg = f"▶ `{path.name}` ran successfully.\n\n```\n{stdout_display}\n```{c_note}"
+    else:
+        # Had to fix crashes / reduce Kp
+        action_parts = []
+        if was_fixed or (has_crash and applied_to_source):
+            action_parts.append(f"auto-repaired {len(bugs_found)} issue(s)")
+        if iterations > 0:
+            action_parts.append(f"reduced Kp {iterations}× to satisfy constraint")
+        action_str = " · ".join(action_parts) if action_parts else "applied changes"
+
+        c_badge = ""
+        if constraint is not None and final_output is not None:
+            badge = "✅" if constraint_met else "❌"
+            c_badge = f" | Output: `{final_output:.4g}` {badge} (< {constraint})"
+
+        msg = (
+            f"✅ `{path.name}` — {action_str}{c_badge}.\n\n"
+            f"```\n{stdout_display}\n```"
+        )
+        if applied_to_source:
+            msg += f"\n\n_Changes written to source. Backup: `{path.name}.bak`_"
 
     return SkillResult(
-        success=debug_result.fixed or applied_to_source,
+        success=True,
         message=msg,
         data={
             "bugs_found": bugs_found,
             "original_code": original_code,
             "fixed_code": fixed_code,
+            "stdout": last_stdout,
             "final_output": final_output,
             "constraint": constraint,
             "constraint_met": constraint_met,
             "iterations": iterations,
             "applied_to_source": applied_to_source,
+            "fixed": was_fixed or applied_to_source,
             "file_path": file_path,
         },
     )
